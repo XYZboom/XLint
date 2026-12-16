@@ -11,14 +11,18 @@ import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.jetbrains.kotlin.psi.KtFile
 import java.io.File
+import java.nio.file.Path
 import java.nio.file.Paths
 
 @TestOnly
-fun createCompilerContext(sourcePath: String): CliCompilerEnvironmentContext {
+fun createCompilerContext(
+    sourcePath: String,
+    extraClasspath: Collection<Path> = emptyList(),
+): CliCompilerEnvironmentContext {
     val path = resolveTestResources(sourcePath)
     val compilerSpec = KotlinCompilerSpec(
         Paths.get(path),
-        listOf(Paths.get(path)),
+        listOf(Paths.get(path)) + extraClasspath,
         defaultJdkHome,
         kotlinStdLibPath = defaultKotlinLib,
         disableCompilerLog = true
@@ -38,6 +42,29 @@ fun runWithCompilerEnv(
     block: XLintContext.(env: CliCompilerEnvironmentContext) -> Unit
 ) {
     val compilerEnv = createCompilerContext(sourcePath)
+    compilerEnv.use { compilerEnv ->
+        analyze(compilerEnv.module) {
+            val session = useSiteSession
+            val context = if (nullabilityBackend == null) {
+                XLintContext(session)
+            } else {
+                XLintContext(session, nullabilityBackend = nullabilityBackend)
+            }
+            with(context) {
+                block(compilerEnv)
+            }
+        }
+    }
+}
+
+@TestOnly
+fun runWithCompilerEnv(
+    sourcePath: String,
+    extraClasspath: Collection<Path>,
+    nullabilityBackend: NullabilityBackend? = null,
+    block: XLintContext.(env: CliCompilerEnvironmentContext) -> Unit
+) {
+    val compilerEnv = createCompilerContext(sourcePath, extraClasspath)
     compilerEnv.use { compilerEnv ->
         analyze(compilerEnv.module) {
             val session = useSiteSession
