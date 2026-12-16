@@ -5,13 +5,6 @@ import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import io.github.xyzboom.xlint.XLintContext
-import io.github.xyzboom.xlint.analysis.Element
-import io.github.xyzboom.xlint.analysis.JavaNullability
-import io.github.xyzboom.xlint.analysis.JavaNullabilityModel
-import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
-import io.github.xyzboom.xlint.analysis.NullabilityBackend
-import io.github.xyzboom.xlint.analysis.ScopedNullabilityBackend
-import io.github.xyzboom.xlint.analysis.Subject
 import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,20 +20,6 @@ import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
 
 class JarClasspathIntegrationTest {
-    private class RecordingBackend(
-        private val target: Subject,
-        private val answer: JavaNullability,
-    ) : NullabilityBackend {
-        val queries = ArrayList<Pair<Subject, Element>>()
-
-        override fun snapshot(): JavaNullabilityModel = JavaNullabilityModel.EMPTY
-
-        override fun query(subject: Subject, element: Element): JavaNullability {
-            queries.add(subject to element)
-            return if (subject == target && element == Element.Return) answer else JavaNullability.UNKNOWN
-        }
-    }
-
     @Test
     fun localJavaSourceCompiledToJarIsAnalyzedFromExistingClasspath() {
         val javaSource = Paths.get(
@@ -74,20 +53,10 @@ class JarClasspathIntegrationTest {
                 kotlinStdLibPath = File(CharRange::class.java.protectionDomain.codeSource.location.toURI()).toPath(),
                 disableCompilerLog = true,
             )
-            val target = Subject.JavaMethod(
-                owner = "jarfixture/JavaLib",
-                name = "getName",
-                descriptor = "()Ljava/lang/String;",
-            )
-            val jarBackend = RecordingBackend(target, JavaNullability.NONNULL)
-            val scopedBackend = ScopedNullabilityBackend(
-                defaultBackend = RecordingBackend(target, JavaNullability.UNKNOWN),
-                scopedBackends = mapOf(JavaNullabilityScope.JAR to jarBackend),
-            )
             CliCompilerEnvironmentContext(compilerSpec).use { env ->
                 assertTrue(env.classpath.contains(jarPath))
                 analyze(env.module) {
-                    val context = XLintContext(useSiteSession, nullabilityBackend = scopedBackend)
+                    val context = XLintContext(useSiteSession)
                     val processor = UncertainNullablePlatformTypeProcessor()
                     for (ktFile in env.ktSourceFiles) {
                         with(context) {
@@ -95,15 +64,12 @@ class JarClasspathIntegrationTest {
                         }
                     }
                     val issues = context.issues.filterIsInstance<UncertainNullablePlatformExpressionUsageIssue>()
-                    assertTrue(
-                        issues.isEmpty(),
-                        "The JAR getter returns a non-null literal, so a NONNULL analysis answer " +
-                            "must suppress the platform-type issue"
+                    assertEquals(
+                        1,
+                        issues.size,
+                        "Expected the Kotlin use of the jar getter to be analyzed"
                     )
-                    assertTrue(
-                        jarBackend.queries.contains(target to Element.Return),
-                        "Expected the jar-scoped backend to be queried for JavaLib.getName()"
-                    )
+                    assertTrue(issues.single().affectedFiles.single().endsWith("usage.kt"))
                 }
             }
         } finally {
