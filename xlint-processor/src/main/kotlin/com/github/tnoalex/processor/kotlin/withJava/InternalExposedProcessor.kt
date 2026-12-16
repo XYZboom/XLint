@@ -9,15 +9,16 @@ import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.lang.jvm.JvmModifier
 import com.intellij.psi.*
-import com.intellij.psi.impl.source.PsiClassReferenceType
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.visitor.JavaXLintRecursiveElementVisitor
-import org.jetbrains.kotlin.asJava.classes.KtLightClass
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtModifierListOwner
 import org.slf4j.LoggerFactory
 
 @Processor
@@ -45,15 +46,17 @@ class InternalExposedProcessor : IJavaProcessor {
         }
 
         /**
-         * check if a [PsiClass] which resolved **from [PsiClassReferenceType]** is a Kotlin internal class.
+         * check if a [PsiClass] which resolved **from [PsiClassType]** is a Kotlin internal class.
          */
+        @OptIn(KaExperimentalApi::class)
         fun isKtInternal(psiClass: PsiClass): Boolean {
-            if (psiClass !is KtLightClass) return false
-            psiClass.kotlinOrigin ?: let {
+            if (psiClass !is KaElementJavaView) return false
+            val kotlinOrigin = psiClass.kotlinOrigin ?: let {
                 logger.kotlinOriginCanNotResolveWarn("class", psiClass)
                 return false
             }
-            return psiClass.kotlinOrigin!!.hasModifier(KtTokens.INTERNAL_KEYWORD)
+            if (kotlinOrigin !is KtModifierListOwner) return false
+            return kotlinOrigin.hasModifier(KtTokens.INTERNAL_KEYWORD)
         }
 
 

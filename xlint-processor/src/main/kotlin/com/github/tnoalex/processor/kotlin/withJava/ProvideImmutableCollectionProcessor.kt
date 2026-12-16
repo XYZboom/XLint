@@ -14,9 +14,10 @@ import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.visitor.JavaXLintRecursiveElementVisitor
 import io.github.xyzboom.xlint.visitor.analyze
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.types.symbol
-import org.jetbrains.kotlin.asJava.elements.KtLightElement
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
@@ -40,6 +41,7 @@ class ProvideImmutableCollectionProcessor : IJavaProcessor {
     }
 
     private class JavaFileVisitorVoid(context: XLintContext) : JavaXLintRecursiveElementVisitor(context) {
+        @OptIn(KaExperimentalApi::class)
         override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
             val targetFunc = try {
                 expression.methodExpression.resolve() ?: let {
@@ -49,7 +51,7 @@ class ProvideImmutableCollectionProcessor : IJavaProcessor {
             } catch (_: RuntimeException) {
                 logger.refCanNotResolveWarn(expression)
             }
-            if (targetFunc !is KtLightElement<*, *>) return super.visitMethodCallExpression(expression)
+            if (targetFunc !is KaElementJavaView) return super.visitMethodCallExpression(expression)
             val ktOrigin = targetFunc.kotlinOrigin ?: let {// maybe kotlin enum
                 logger.kotlinOriginCanNotResolveWarn("expression", expression)
                 return super.visitMethodCallExpression(expression)

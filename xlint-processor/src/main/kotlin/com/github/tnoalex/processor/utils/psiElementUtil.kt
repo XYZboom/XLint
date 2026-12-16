@@ -8,7 +8,6 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.components.isDenotable
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaType
-import org.jetbrains.kotlin.types.*
 
 internal val PsiElement.filePath
     get() = this.containingFile.virtualFile.path
@@ -22,15 +21,6 @@ fun collectRecursively(type: PsiClassType, result: MutableList<PsiClass>, condit
         if (typeParamInClass is PsiClassType) {
             collectRecursively(typeParamInClass, result, condition)
         }
-    }
-}
-
-fun collectRecursively(type: KotlinType, result: MutableList<KotlinType>, condition: (KotlinType) -> Boolean) {
-    if (condition(type)) {
-        result.add(type)
-    }
-    for (argument in type.arguments) {
-        collectRecursively(argument.type, result, condition)
     }
 }
 

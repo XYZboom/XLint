@@ -2,6 +2,7 @@ package io.github.xyzboom.xlint
 
 import com.github.tnoalex.specs.AnalyzerSpec
 import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
+import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import io.github.xyzboom.xlint.config.loadConfig
@@ -12,19 +13,24 @@ import java.util.ServiceLoader
 
 class XLintApplication private constructor(
     private val analyzerSpec: AnalyzerSpec,
-    private val compilerEnvContext: ICompilerEnvContext
+    private val compilerEnvContext: ICompilerEnvContext,
+    private val nullabilityBackend: NullabilityBackend,
 ) {
     companion object {
         @JvmStatic
-        operator fun invoke(analyzerSpec: AnalyzerSpec, compiler: ICompilerEnvContext): XLintApplication {
-            return XLintApplication(analyzerSpec, compiler)
+        operator fun invoke(
+            analyzerSpec: AnalyzerSpec,
+            compiler: ICompilerEnvContext,
+            nullabilityBackend: NullabilityBackend =
+                NullabilityQueryClient(DefaultNullabilityQueryService()),
+        ): XLintApplication {
+            return XLintApplication(analyzerSpec, compiler, nullabilityBackend)
         }
     }
 
     fun run(): XLintContext {
         var result: XLintContext? = null
         compilerEnvContext.runAnalyze {
-            val nullabilityBackend = NullabilityQueryClient(DefaultNullabilityQueryService())
             val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
             val providers = ServiceLoader.load(IProcessorProvider::class.java)
             val processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {

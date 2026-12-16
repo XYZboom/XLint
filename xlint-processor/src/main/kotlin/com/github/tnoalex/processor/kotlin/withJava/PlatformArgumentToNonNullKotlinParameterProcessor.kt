@@ -11,7 +11,8 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.visitor.JavaXLintRecursiveElementVisitor
-import org.jetbrains.kotlin.asJava.elements.KtLightElement
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtParameter
 
@@ -28,8 +29,9 @@ class PlatformArgumentToNonNullKotlinParameterProcessor : IJavaProcessor {
     }
 
     private class Visitor(context: XLintContext) : JavaXLintRecursiveElementVisitor(context) {
+        @OptIn(KaExperimentalApi::class)
         override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
-            val target = expression.methodExpression.resolve() as? KtLightElement<*, *>
+            val target = expression.methodExpression.resolve() as? KaElementJavaView
             val kotlinFunction = target?.kotlinOrigin as? org.jetbrains.kotlin.psi.KtNamedFunction ?: return
             val args = expression.argumentList.expressions
             val params = kotlinFunction.valueParameters

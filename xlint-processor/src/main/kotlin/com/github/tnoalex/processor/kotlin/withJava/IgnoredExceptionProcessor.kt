@@ -18,15 +18,14 @@ import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
 import io.github.xyzboom.xlint.visitor.analyze
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolVisibility
 import org.jetbrains.kotlin.analysis.api.types.KaType
-import org.jetbrains.kotlin.asJava.elements.KtLightElement
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.*
 import org.jetbrains.kotlin.types.Variance
-import org.jetbrains.kotlin.utils.addToStdlib.ifTrue
 import org.slf4j.LoggerFactory
 
 @Processor
@@ -69,7 +68,7 @@ class IgnoredExceptionProcessor : IJavaProcessor, IKotlinProcessor {
                 PsiTreeUtil.getParentOfType(callExpression, PsiMethod::class.java) ?: return super.visitCallExpression(
                     callExpression
                 )
-            parent.throwsList.referencedTypes.isNotEmpty().ifTrue {
+            if (parent.throwsList.referencedTypes.isNotEmpty()) {
                 return super.visitCallExpression(callExpression)
             }
             callExpression.accept(JavaReferenceVisitor(context))
@@ -78,11 +77,12 @@ class IgnoredExceptionProcessor : IJavaProcessor, IKotlinProcessor {
     }
 
     private class JavaReferenceVisitor(context: XLintContext) : JavaXLintRecursiveElementVisitor(context) {
+        @OptIn(KaExperimentalApi::class)
         override fun visitReferenceExpression(expression: PsiReferenceExpression) {
             expression.references.forEach {
                 try {
                     val psiElement = it.resolve()
-                    if (psiElement !is KtLightElement<*, *>) return@forEach
+                    if (psiElement !is KaElementJavaView) return@forEach
                     val ktOrigin = psiElement.kotlinOrigin ?: return@forEach
                     if (isAnnotatedWithThrows(ktOrigin)) return@forEach
                     ktOrigin.accept(ThrowExpressionVisitor(true, context))

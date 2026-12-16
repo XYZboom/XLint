@@ -10,8 +10,8 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
-import org.jetbrains.kotlin.analysis.decompiler.psi.file.KtDecompiledFile
-import org.jetbrains.kotlin.asJava.elements.KtLightElement
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtReferenceExpression
@@ -51,20 +51,22 @@ class CircularReferencesProcessor : IJavaProcessor, IKotlinProcessor {
             .allowingSelfLoops(false).edgeClass(DefaultEdge::class.java).weighted(false).buildGraph()
     }
 
+    @OptIn(KaExperimentalApi::class)
     fun resolveRef(providerElement: PsiElement, consumeFile: String) {
-        if (PsiTreeUtil.getParentOfType(providerElement, KtDecompiledFile::class.java) != null) return
-        if (PsiTreeUtil.getParentOfType(providerElement, PsiCompiledElement::class.java) != null) return
+        if (providerElement is PsiCompiledElement) return
         val srcElement =
-            if (providerElement is KtLightElement<*, *>) providerElement.kotlinOrigin!! else providerElement
-        PsiTreeUtil.getParentOfType(srcElement, PsiJavaFile::class.java)?.let {
-            it.virtualFile ?: return
-            addDependency(it.virtualFile.path, consumeFile)
+            (providerElement as? KaElementJavaView)?.kotlinOrigin ?: providerElement
+        val containingFile = srcElement.containingFile
+        if (containingFile is PsiCompiledFile) return
+        if (containingFile is KtFile && containingFile.virtualFile?.isInLocalFileSystem != true) return
+        if (containingFile is PsiJavaFile) {
+            val path = containingFile.virtualFile?.path ?: return
+            addDependency(path, consumeFile)
             return
         }
-        PsiTreeUtil.getParentOfType(srcElement, KtFile::class.java)?.let {
-            it.virtualFile ?: return
-            addDependency(it.virtualFilePath, consumeFile)
-            return
+        if (containingFile is KtFile) {
+            val path = containingFile.virtualFile?.path ?: return
+            addDependency(path, consumeFile)
         }
     }
 

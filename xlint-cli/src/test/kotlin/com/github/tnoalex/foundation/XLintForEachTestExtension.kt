@@ -4,8 +4,8 @@ import com.github.tnoalex.Context
 import com.github.tnoalex.foundation.bean.container.SimpleSingletonBeanContainer
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import io.github.xyzboom.xlint.IContext
-import org.jetbrains.kotlin.analysis.api.analyze
-import org.jetbrains.kotlin.resolve.calls.smartcasts.DataFlowValueFactory
+import org.jetbrains.kotlin.analysis.api.session.analyze
+import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.junit.jupiter.api.extension.AfterEachCallback
 import org.junit.jupiter.api.extension.BeforeEachCallback
 import org.junit.jupiter.api.extension.ExtensionContext
@@ -30,7 +30,6 @@ class XLintForEachTestExtension : BeforeEachCallback, AfterEachCallback, Invocat
         val testProcessor = requireTestParams.type.kotlin
         ApplicationContext.removeBeanOfType(testProcessor.java)
         ApplicationContext.removeBeanOfType(IContext::class.java)
-        ApplicationContext.removeBeanOfType(DataFlowValueFactory::class.java)
         ApplicationContext.getExactBean(CliCompilerEnvironmentContext::class.java)!!.close()
         ApplicationContext.removeBeanOfType(CliCompilerEnvironmentContext::class.java)
     }
@@ -43,7 +42,7 @@ class XLintForEachTestExtension : BeforeEachCallback, AfterEachCallback, Invocat
         val env = ApplicationContext.getExactBean(CliCompilerEnvironmentContext::class.java)!!
         analyze(env.module) {
             val ctx = ApplicationContext.getExactBean(IContext::class.java)!!
-            ctx.session = this
+            ctx.session = useSiteSession
             invocation.proceed()
         }
     }
@@ -56,7 +55,7 @@ class XLintForEachTestExtension : BeforeEachCallback, AfterEachCallback, Invocat
         val env = ApplicationContext.getExactBean(CliCompilerEnvironmentContext::class.java)!!
         analyze(env.module) {
             val ctx = ApplicationContext.getExactBean(IContext::class.java)!!
-            ctx.session = this
+            ctx.session = useSiteSession
             invocation.proceed()
         }
     }

@@ -3,6 +3,7 @@ package com.github.tnoalex.processor.kotlin
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.CompareDataObjectWithReferenceIssue
 import com.github.tnoalex.processor.utils.filePath
+import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
 import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
@@ -11,11 +12,11 @@ import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
 import io.github.xyzboom.xlint.visitor.analyze
 import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.types.symbol
 import org.jetbrains.kotlin.idea.KotlinLanguage
-import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -65,10 +66,10 @@ class CompareDataObjectWithReferenceProcessor : IKotlinProcessor {
     companion object {
         private val logger = LoggerFactory.getLogger(CompareDataObjectWithReferenceProcessor::class.java)
 
+        @OptIn(KaExperimentalApi::class)
         private fun KaSession.getTargetIfIsDataObject(expr: KtExpression): KaVariableSymbol? {
-            val ref = expr.mainReference ?: return null
-            val symbol = ref.resolveToSymbol()
-            if (symbol !is KaVariableSymbol) return null
+            val reference = expr.referenceExpressionSelfOrInChildren().firstOrNull() ?: return null
+            val symbol = reference.resolveSymbol() as? KaVariableSymbol ?: return null
             val typeSymbol = symbol.returnType.symbol as? KaClassSymbol ?: return null
             if (typeSymbol.classKind.isObject) {
                 return symbol

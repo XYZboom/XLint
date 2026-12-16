@@ -19,7 +19,6 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.utils.addToStdlib.ifFalse
 import org.slf4j.LoggerFactory
 
 @Processor
@@ -35,7 +34,7 @@ class NonJVMFieldCompanionValueProcessor : IKotlinProcessor {
 
     private class CompanionObjectVisitor(context: XLintContext) : KtXLintTreeVisitorVoid(context) {
         override fun visitObjectDeclaration(declaration: KtObjectDeclaration) {
-            declaration.isCompanion().ifFalse { return super.visitObjectDeclaration(declaration) }
+            if (!declaration.isCompanion()) return super.visitObjectDeclaration(declaration)
             declaration.accept(PropertyVisitorVoid(context))
             super.visitObjectDeclaration(declaration)
         }

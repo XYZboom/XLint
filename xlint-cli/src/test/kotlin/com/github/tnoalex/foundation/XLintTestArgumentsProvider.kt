@@ -5,7 +5,6 @@ import com.github.tnoalex.foundation.bean.register.DefaultBeanRegister
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import io.github.xyzboom.xlint.processor.IProcessor
-import org.jetbrains.kotlin.utils.addToStdlib.ifTrue
 import org.junit.jupiter.api.extension.ExtensionContext
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.ArgumentsProvider
@@ -47,7 +46,7 @@ class XLintTestArgumentsProvider : ArgumentsProvider {
         if (resourcePath.startsWith("resources@")) {
             val resourcesPath = resourcePath.removePrefix("resources@")
             var path = Thread.currentThread().contextClassLoader.getResource(resourcesPath)?.path
-            isWindows.ifTrue {
+            if (isWindows) {
                 path = path?.removePrefix("/")
             }
             return path ?: resourcesPath

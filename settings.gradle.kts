@@ -21,7 +21,5 @@ include("xlint-processor")
     ":kt-references-analysis:kt-references-fe10")*/
 include("xlint-issues")
 include("xlint-formatter")
-include("xlint-kotlin-analysis-api")
-include("xlint-kotlin-analysis-api-standalone")
 include("xlint-ksp")
 include("xlint-ksp-annotations")

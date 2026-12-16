@@ -15,7 +15,6 @@ import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
-import org.jetbrains.kotlin.utils.addToStdlib.ifTrue
 import org.slf4j.LoggerFactory
 
 @Processor
@@ -35,19 +34,20 @@ class ObjectExtendsThrowableProcessor : IKotlinProcessor {
         override fun visitObjectDeclaration(declaration: KtObjectDeclaration) {
             if (declaration.isCompanion()) return super.visitObjectDeclaration(declaration)
 
-            analyze {
+            val isThrowable = analyze {
                 declaration.superTypes.any { type ->
                     type.isSubtypeOf(StandardClassIds.Throwable)
                 }
-            }.ifTrue {
+            }
+            if (isThrowable) {
                 context.reportIssue(
                     ObjectExtendsThrowableIssue(
-                    declaration.filePath,
-                    declaration.fqName?.asString() ?: let {
-                        logger.nameCanNotResolveWarn("object", declaration)
-                        "unknown object name"
-                    }
-                )
+                        declaration.filePath,
+                        declaration.fqName?.asString() ?: let {
+                            logger.nameCanNotResolveWarn("object", declaration)
+                            "unknown object name"
+                        }
+                    )
                 )
             }
             super.visitObjectDeclaration(declaration)

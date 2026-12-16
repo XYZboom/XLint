@@ -4,6 +4,7 @@ import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.JavaNullabilityModel
+import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
 import io.github.xyzboom.xlint.analysis.NullabilityFact
 import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.analysis.NullabilitySnapshot
@@ -67,5 +68,18 @@ class NullabilityProtocolTest {
 
         assertTrue(client.snapshot().isEmpty())
         assertEquals(JavaNullability.UNKNOWN, client.snapshot().lookup(method, Element.Return))
+    }
+
+    @Test
+    fun registryResolvesDefaultBackendAndRejectsUnknownId() {
+        val registry = NullabilityBackendRegistry.default()
+
+        assertTrue("default" in registry.availableIds())
+        val backend = registry.create("default")
+        assertEquals(JavaNullability.UNKNOWN, backend.query(method, Element.Return))
+
+        val error = runCatching { registry.create("missing") }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message!!.contains("Available: default"))
     }
 }

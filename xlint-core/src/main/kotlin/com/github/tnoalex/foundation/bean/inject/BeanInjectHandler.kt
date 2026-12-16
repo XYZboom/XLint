@@ -5,7 +5,6 @@ import com.github.tnoalex.foundation.bean.handler.BeansAfterRegisterHandler
 import com.github.tnoalex.utils.getMutablePropertiesAnnotateWith
 import com.github.tnoalex.utils.getPropertyAnnotation
 import com.github.tnoalex.utils.invokePropertySetter
-import org.jetbrains.kotlin.utils.addToStdlib.cast
 import org.slf4j.LoggerFactory
 import kotlin.reflect.KClass
 import kotlin.reflect.KMutableProperty

@@ -22,6 +22,10 @@ class NullabilityQueryClient(
     override fun snapshot(): JavaNullabilityModel = cachedSnapshot
 
     override fun query(subject: Subject, element: Element): JavaNullability {
+        val cached = cachedSnapshot.lookup(subject, element)
+        if (cached != JavaNullability.UNKNOWN) {
+            return cached
+        }
         return service.query(subject, element)
     }
 }

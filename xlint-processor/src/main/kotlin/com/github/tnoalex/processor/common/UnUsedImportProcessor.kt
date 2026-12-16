@@ -7,13 +7,11 @@ import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
-import com.intellij.psi.impl.compiled.ClsFileImpl
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
-import org.jetbrains.kotlin.analysis.decompiler.psi.file.KtDecompiledFile
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.*
 import org.jetbrains.kotlin.psi.psiUtil.isInImportDirective
@@ -123,23 +121,14 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
     companion object {
         fun resolveImports(element: PsiElement, importsRefs: HashSet<PsiElement>) {
             if (!importsRefs.contains(element)) { //import from cc.zz.*
-                if (element is PsiCompiledElement) { // lib import
-                    PsiTreeUtil.getParentOfType(element, ClsFileImpl::class.java)?.let {
-                        importsRefs.removeIf { rf -> rf is PsiPackage && rf.qualifiedName == it.packageName }
-                        return
+                when (val file = element.containingFile) {
+                    is KtFile -> {
+                        importsRefs.removeIf { rf ->
+                            rf is PsiPackage && rf.qualifiedName == file.packageFqName.asString()
+                        }
                     }
-                    PsiTreeUtil.getParentOfType(element, KtDecompiledFile::class.java)?.let {
-                        importsRefs.removeIf { rf -> rf is PsiPackage && rf.qualifiedName == it.packageFqName.asString() }
-                        return
-                    }
-
-                } else { // src import
-                    PsiTreeUtil.getParentOfType(element, KtFile::class.java)?.let {
-                        importsRefs.removeIf { rf -> rf is PsiPackage && rf.qualifiedName == it.packageFqName.asString() }
-                        return
-                    }
-                    PsiTreeUtil.getParentOfType(element, PsiJavaFile::class.java)?.let {
-                        importsRefs.removeIf { rf -> rf is PsiPackage && rf.qualifiedName == it.packageName }
+                    is PsiJavaFile -> {
+                        importsRefs.removeIf { rf -> rf is PsiPackage && rf.qualifiedName == file.packageName }
                     }
                 }
             } else importsRefs.remove(element) //import from cc.zz.AA

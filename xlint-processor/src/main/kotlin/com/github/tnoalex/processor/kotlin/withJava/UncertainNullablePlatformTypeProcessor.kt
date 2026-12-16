@@ -14,6 +14,9 @@ import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.impl.source.tree.LeafPsiElement
 import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.Element
+import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
@@ -155,6 +158,10 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     if (isNotPlatformType) continue
                     val needType = needArg.returnType
                     if (needType.hasFlexibleNullability) {
+                        val inferred = calleeTarget.toJavaMethodSubject()
+                            ?.let { context.queryNullability(it, Element.Parameter(index)) }
+                            ?: JavaNullability.UNKNOWN
+                        if (inferred == JavaNullability.NULLABLE) continue
                         val targetPsi = calleeTarget.psi
                         context.reportIssue(
                             NullablePassedToPlatformParamIssue(
@@ -207,7 +214,12 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     if (callInfo !is KaSuccessCallInfo) return@analyze
                     when (val call = callInfo.call) {
                         is KaFunctionCall<*> -> {
-                            reportPlatformExpressionUsage(expression, expectedType, type)
+                            val inferred = call.symbol.toJavaMethodSubject()
+                                ?.let { context.queryNullability(it, Element.Return) }
+                                ?: JavaNullability.UNKNOWN
+                            if (inferred != JavaNullability.NONNULL) {
+                                reportPlatformExpressionUsage(expression, expectedType, type)
+                            }
                         }
 
                         is KaVariableAccessCall -> {

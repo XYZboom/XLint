@@ -18,6 +18,7 @@ import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.utils.StdOutErrWrapper
 import io.github.xyzboom.xlint.XLintApplication
+import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
 import java.io.File
 import kotlin.io.path.Path
 import kotlin.reflect.full.declaredMemberProperties
@@ -150,6 +151,12 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             "Enable XLint that has not been fully migrated. (experimental)"
         }
 
+    private val nullabilityBackend by option(
+        "-nb",
+        "--nullability-backend",
+        help = "The nullability analysis backend id. Built-in id: default"
+    ).default("default")
+
     override fun run() {
         val arguments =
             this::class.declaredMemberProperties.associate { it.isAccessible = true; it.name to it.getter.call(this) }
@@ -159,7 +166,8 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             val compiler = CliCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
             // todo: remove next line after migrating all the code to XLint
             initApplication(analyzerSpec)
-            val application = XLintApplication(analyzerSpec, compiler)
+            val backend = NullabilityBackendRegistry.default().create(nullabilityBackend)
+            val application = XLintApplication(analyzerSpec, compiler, backend)
             val context = application.run()
             if (analyzerSpec.debugSpec.notAllowedReport()) return
             Reporter(analyzerSpec.formatterSpec, context).report()

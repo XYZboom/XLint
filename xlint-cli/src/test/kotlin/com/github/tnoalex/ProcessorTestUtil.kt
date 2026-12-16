@@ -5,8 +5,10 @@ import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.intellij.psi.PsiJavaFile
 import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import org.jetbrains.annotations.TestOnly
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.session.analyze
+import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.jetbrains.kotlin.psi.KtFile
 import java.io.File
 import java.nio.file.Paths
@@ -32,12 +34,18 @@ inline fun <reified T : Issue> collectIssues(context: XLintContext): List<T> {
 @TestOnly
 fun runWithCompilerEnv(
     sourcePath: String,
+    nullabilityBackend: NullabilityBackend? = null,
     block: XLintContext.(env: CliCompilerEnvironmentContext) -> Unit
 ) {
     val compilerEnv = createCompilerContext(sourcePath)
     compilerEnv.use { compilerEnv ->
         analyze(compilerEnv.module) {
-            val context = XLintContext(this)
+            val session = useSiteSession
+            val context = if (nullabilityBackend == null) {
+                XLintContext(session)
+            } else {
+                XLintContext(session, nullabilityBackend = nullabilityBackend)
+            }
             with(context) {
                 block(compilerEnv)
             }

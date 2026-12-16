@@ -9,11 +9,11 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolVisibility
-import org.jetbrains.kotlin.fileClasses.javaFileFacadeFqName
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.psiUtil.getChildrenOfType
 
 @Processor
@@ -25,7 +25,7 @@ class IncomprehensibleJavaFacadeNameProcessor : IKotlinProcessor {
     context(context: XLintContext)
     override fun process(file: KtFile) {
         context.analyze {
-            val javaFacadeName = file.javaFileFacadeFqName.shortName().asString()
+            val javaFacadeName = file.javaFacadeName()
             if (!javaFacadeName.endsWith("Kt")) return@analyze
             val namedFunctions = file.getChildrenOfType<KtNamedFunction>()
                 .filter { it.symbol.visibility == KaSymbolVisibility.PUBLIC }
@@ -42,5 +42,17 @@ class IncomprehensibleJavaFacadeNameProcessor : IKotlinProcessor {
                 )
             )
         }
+    }
+
+    private fun KtFile.javaFacadeName(): String {
+        val jvmName = annotationEntries
+            .firstOrNull { it.shortName?.asString() == "JvmName" }
+            ?.valueArguments
+            ?.firstOrNull()
+            ?.getArgumentExpression()
+            ?.let { it as? KtStringTemplateExpression }
+            ?.entries
+            ?.joinToString("") { it.text }
+        return jvmName ?: (name.removeSuffix(".kt") + "Kt")
     }
 }
