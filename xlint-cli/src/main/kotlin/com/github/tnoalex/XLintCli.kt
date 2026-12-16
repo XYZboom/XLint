@@ -18,7 +18,10 @@ import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.utils.StdOutErrWrapper
 import io.github.xyzboom.xlint.XLintApplication
+import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
+import io.github.xyzboom.xlint.analysis.NullabilityBackendConfig
 import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
+import io.github.xyzboom.xlint.analysis.NullabilityBackendSpec
 import java.io.File
 import kotlin.io.path.Path
 import kotlin.reflect.full.declaredMemberProperties
@@ -151,11 +154,16 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             "Enable XLint that has not been fully migrated. (experimental)"
         }
 
-    private val nullabilityBackend by option(
+    private val nullabilityBackends by option(
         "-nb",
         "--nullability-backend",
-        help = "The nullability analysis backend id. Built-in ids: default, source"
-    ).default("default")
+        help = "The nullability analysis backend id. Repeat with scope=<id> to select a backend per declaration origin (scopes: jar, source). Built-in ids: default, source"
+    ).multiple()
+
+    private val nullabilityBackendOptions by option(
+        "--nullability-backend-option",
+        help = "Backend-specific option in key=value form. Prefix key with scope: (for example jar:key=value) to target one scope."
+    ).multiple()
 
     override fun run() {
         val arguments =
@@ -166,8 +174,9 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             val compiler = CliCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
             // todo: remove next line after migrating all the code to XLint
             initApplication(analyzerSpec)
+            val backendConfig = parseNullabilityBackendConfig(nullabilityBackends, nullabilityBackendOptions)
             val backend = NullabilityBackendRegistry.default()
-                .create(nullabilityBackend, environment = compiler)
+                .create(backendConfig, environment = compiler)
             val application = XLintApplication(analyzerSpec, compiler, backend)
             val context = application.run()
             if (analyzerSpec.debugSpec.notAllowedReport()) return
@@ -182,4 +191,77 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
         private val defaultJdkHome = File(System.getProperty("java.home")).toPath()
         private val defaultKotlinLib = File(CharRange::class.java.protectionDomain.codeSource.location.toURI()).toPath()
     }
+}
+
+internal fun parseNullabilityBackendConfig(
+    backendValues: List<String>,
+    optionValues: List<String>,
+): NullabilityBackendConfig {
+    var defaultId: String? = null
+    val scopedIds = LinkedHashMap<JavaNullabilityScope, String>()
+    for (raw in backendValues) {
+        val value = raw.trim()
+        require(value.isNotEmpty()) { "Nullability backend value must not be empty" }
+        val equals = value.indexOf('=')
+        if (equals < 0) {
+            require(defaultId == null) { "Only one global nullability backend may be specified" }
+            defaultId = value
+        } else {
+            val scopeName = value.substring(0, equals).trim()
+            val backendId = value.substring(equals + 1).trim()
+            require(backendId.isNotEmpty()) {
+                "Invalid nullability backend '$raw': backend id is empty"
+            }
+            val scope = JavaNullabilityScope.fromCliValue(scopeName) ?: throw IllegalArgumentException(
+                "Unknown nullability backend scope '$scopeName'. " +
+                    "Available scopes: ${JavaNullabilityScope.entries.joinToString { it.cliValue }}"
+            )
+            require(scope !in scopedIds) {
+                "Nullability backend for scope '${scope.cliValue}' was specified more than once"
+            }
+            scopedIds[scope] = backendId
+        }
+    }
+
+    val defaultOptions = LinkedHashMap<String, String>()
+    val scopedOptions = HashMap<JavaNullabilityScope, MutableMap<String, String>>()
+    for (raw in optionValues) {
+        val value = raw.trim()
+        val equals = value.indexOf('=')
+        require(equals > 0) {
+            "Invalid nullability backend option '$raw': expected key=value"
+        }
+        val key = value.substring(0, equals).trim()
+        val optionValue = value.substring(equals + 1)
+        val colon = key.indexOf(':')
+        if (colon > 0) {
+            val scopeName = key.substring(0, colon).trim()
+            val optionKey = key.substring(colon + 1).trim()
+            require(optionKey.isNotEmpty()) {
+                "Invalid nullability backend option '$raw': option key is empty"
+            }
+            val scope = JavaNullabilityScope.fromCliValue(scopeName) ?: throw IllegalArgumentException(
+                "Unknown nullability backend scope '$scopeName'. " +
+                    "Available scopes: ${JavaNullabilityScope.entries.joinToString { it.cliValue }}"
+            )
+            scopedOptions.getOrPut(scope) { LinkedHashMap() }[optionKey] = optionValue
+        } else {
+            defaultOptions[key] = optionValue
+        }
+    }
+
+    for (scope in scopedOptions.keys) {
+        require(scope in scopedIds) {
+            "Nullability backend options were provided for scope '${scope.cliValue}' " +
+                "but no backend was configured for that scope"
+        }
+    }
+
+    val scopedSpecs = scopedIds.mapValues { (scope, backendId) ->
+        NullabilityBackendSpec(backendId, scopedOptions[scope].orEmpty())
+    }
+    return NullabilityBackendConfig(
+        defaultBackend = NullabilityBackendSpec(defaultId ?: "default", defaultOptions),
+        scopedBackends = scopedSpecs,
+    )
 }

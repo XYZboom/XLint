@@ -71,6 +71,32 @@ class NullabilityProtocolTest {
     }
 
     @Test
+    fun parsesScopedNullabilityBackendConfiguration() {
+        val config = parseNullabilityBackendConfig(
+            backendValues = listOf("default", "jar=jar-infer", "source=source"),
+            optionValues = listOf("jar:jar-infer.input=/tmp/lib.jar", "timeout=30"),
+        )
+
+        assertEquals("default", config.defaultBackend.id)
+        assertEquals(mapOf("timeout" to "30"), config.defaultBackend.options)
+        assertEquals("jar-infer", config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.JAR]?.id)
+        assertEquals(
+            mapOf("jar-infer.input" to "/tmp/lib.jar"),
+            config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.JAR]?.options
+        )
+        assertEquals("source", config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.SOURCE]?.id)
+    }
+
+    @Test
+    fun rejectsUnknownNullabilityBackendScope() {
+        val error = runCatching {
+            parseNullabilityBackendConfig(listOf("unknown=source"), emptyList())
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message!!.contains("Available scopes: source, jar"))
+    }
+
+    @Test
     fun registryResolvesDefaultBackendAndRejectsUnknownId() {
         val registry = NullabilityBackendRegistry.default()
 

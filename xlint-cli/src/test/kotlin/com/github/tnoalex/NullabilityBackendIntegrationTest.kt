@@ -11,11 +11,15 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.JavaNullabilityModel
+import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
 import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
+import io.github.xyzboom.xlint.analysis.ScopedNullabilityBackend
 import io.github.xyzboom.xlint.analysis.SourceNullabilityBackend
 import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.analysis.Subject
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.util.PsiTreeUtil
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -30,6 +34,13 @@ class NullabilityBackendIntegrationTest {
         override fun query(subject: Subject, element: Element): JavaNullability {
             return answers[subject to element] ?: JavaNullability.UNKNOWN
         }
+    }
+
+    private class ConstantBackend(
+        private val answer: JavaNullability,
+    ) : NullabilityBackend {
+        override fun snapshot(): JavaNullabilityModel = JavaNullabilityModel.EMPTY
+        override fun query(subject: Subject, element: Element): JavaNullability = answer
     }
 
     @Test
@@ -197,6 +208,47 @@ class NullabilityBackendIntegrationTest {
             val psiMethod = sampleClass.findMethodsByName("nonNullReturn", false).single()
             val ruleContext = XLintContext(session, nullabilityBackend = backend)
             assertEquals(JavaNullability.NONNULL, ruleContext.nullabilityOf(psiMethod))
+        }
+    }
+
+    @Test
+    fun scopedBackendRoutesByDeclarationOrigin() {
+        runWithCompilerEnv("resources@sourceNullability") { env ->
+            val scopedBackend = ScopedNullabilityBackend(
+                defaultBackend = ConstantBackend(JavaNullability.UNKNOWN),
+                scopedBackends = mapOf(
+                    JavaNullabilityScope.SOURCE to ConstantBackend(JavaNullability.NULLABLE),
+                    JavaNullabilityScope.JAR to ConstantBackend(JavaNullability.NONNULL),
+                )
+            )
+            val context = XLintContext(session, nullabilityBackend = scopedBackend)
+
+            val sampleClass = env.javaSourceFiles.single().classes.single()
+            val sourceMethod = sampleClass.findMethodsByName("nonNullReturn", false).single()
+            assertEquals(JavaNullability.NULLABLE, context.nullabilityOf(sourceMethod))
+
+            val compiledMethod = PsiTreeUtil.findChildrenOfType(
+                env.javaSourceFiles.single(),
+                PsiMethodCallExpression::class.java
+            ).firstNotNullOfOrNull { it.resolveMethod() }
+                ?: error("Expected a resolvable Java method call in fixture")
+            assertEquals(JavaNullability.NONNULL, context.nullabilityOf(compiledMethod))
+        }
+    }
+
+    @Test
+    fun unconfiguredScopeFallsBackToGlobalBackend() {
+        runWithCompilerEnv("resources@sourceNullability") { env ->
+            val scopedBackend = ScopedNullabilityBackend(
+                defaultBackend = ConstantBackend(JavaNullability.NULLABLE),
+                scopedBackends = mapOf(
+                    JavaNullabilityScope.JAR to ConstantBackend(JavaNullability.NONNULL),
+                )
+            )
+            val context = XLintContext(session, nullabilityBackend = scopedBackend)
+            val sampleClass = env.javaSourceFiles.single().classes.single()
+            val sourceMethod = sampleClass.findMethodsByName("nonNullReturn", false).single()
+            assertEquals(JavaNullability.NULLABLE, context.nullabilityOf(sourceMethod))
         }
     }
 }
