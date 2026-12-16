@@ -1,0 +1,34 @@
+package io.github.xyzboom.xlint.gradle
+
+/**
+ * JSON shape understood by `com.github.tnoalex.runner.XLintRunner` in
+ * `xlint-cli`. Keep field names in sync with `XLintRunConfig`.
+ */
+data class XLintGradleRunConfig(
+    val majorLang: String = "kotlin",
+    val withLang: String? = null,
+    val sourcePath: String = "",
+    val classpath: List<String> = emptyList(),
+    val jdkHome: String? = null,
+    val languageVersion: String = "2.3",
+    val apiVersion: String = "2.3",
+    val jvmTarget: String = "1.8",
+    val kotlinStdLibPath: String? = null,
+    val resultOutPath: String = "",
+    val resultOutPrefix: String = "",
+    val resultFormat: String = "JSON",
+    val severityLevel: String = "SUGGESTION",
+    val confidenceLevel: String = "LOW",
+    val extendRulePath: String? = null,
+    val nullability: XLintGradleNullabilityConfig = XLintGradleNullabilityConfig(),
+)
+
+data class XLintGradleNullabilityConfig(
+    val defaultBackend: XLintGradleBackendSpec = XLintGradleBackendSpec(),
+    val scopedBackends: Map<String, XLintGradleBackendSpec> = emptyMap(),
+)
+
+data class XLintGradleBackendSpec(
+    val id: String = "default",
+    val options: Map<String, String> = emptyMap(),
+)
