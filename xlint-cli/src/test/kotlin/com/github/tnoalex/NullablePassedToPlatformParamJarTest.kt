@@ -77,7 +77,7 @@ class NullablePassedToPlatformParamJarTest {
                         "Expected a NullablePassedToPlatformParamIssue for the JAR Java method",
                     )
                     // The Java method is compiled bytecode, not local source, so
-                    // safeStartLine must fall back to 0 instead of trying to
+                    // startLine must fall back to 0 instead of trying to
                     // obtain a document for the class file.
                     assertEquals(0, issues.single().calledFunctionStartLine)
                 }
