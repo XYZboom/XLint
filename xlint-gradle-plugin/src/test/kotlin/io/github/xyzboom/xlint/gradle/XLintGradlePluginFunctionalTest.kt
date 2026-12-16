@@ -47,6 +47,27 @@ class XLintGradlePluginFunctionalTest {
             </project>
             """.trimIndent()
         )
+        File(projectDir, "fixture-snapshot.json").writeText(
+            """
+            {
+              "protocolVersion": "0.1",
+              "facts": [
+                {
+                  "subject": {
+                    "language": "java",
+                    "kind": "method",
+                    "owner": "sample/JavaLib",
+                    "name": "getName",
+                    "descriptor": "()Ljava/lang/String;"
+                  },
+                  "element": {"kind": "return"},
+                  "property": "nullability",
+                  "value": "nullable"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
         File(projectDir, "build.gradle.kts").writeText(
             """
             plugins {
@@ -59,12 +80,14 @@ class XLintGradlePluginFunctionalTest {
             }
 
             val analyzerOutput = layout.buildDirectory.dir("analyzer-output")
+            val analyzerInput = layout.projectDirectory.file("fixture-snapshot.json")
             tasks.register("externalAnalyzer") {
-                outputs.file(analyzerOutput.map { it.file("facts.txt") })
+                inputs.file(analyzerInput)
+                outputs.file(analyzerOutput.map { it.file("snapshot.json") })
                 doLast {
-                    val file = analyzerOutput.get().file("facts.txt").asFile
+                    val file = analyzerOutput.get().file("snapshot.json").asFile
                     file.parentFile.mkdirs()
-                    file.writeText("facts")
+                    file.writeText(analyzerInput.asFile.readText())
                 }
             }
 
@@ -72,9 +95,9 @@ class XLintGradlePluginFunctionalTest {
                 externalAnalyzers {
                     register("external") {
                         taskName.set("externalAnalyzer")
-                        outputFiles.from(analyzerOutput.map { it.file("facts.txt") })
+                        outputFiles.from(analyzerOutput.map { it.file("snapshot.json") })
                         scope.set("source")
-                        backendId.set("source")
+                        backendId.set("nullaway")
                         backendOptions.put("file", "{output}")
                     }
                 }
@@ -83,6 +106,7 @@ class XLintGradlePluginFunctionalTest {
                     "jar:cacheDir",
                     layout.buildDirectory.dir("xlint-jar-infer-cache").get().asFile.absolutePath
                 )
+                confidenceLevel.set("EXTREMELY_LOW")
                 report {
                     json.set(true)
                     html.set(true)
@@ -98,7 +122,7 @@ class XLintGradlePluginFunctionalTest {
 
                 public class JavaLib {
                     public String getName() {
-                        return "fixture";
+                        return null;
                     }
                 }
                 """.trimIndent()
@@ -110,7 +134,7 @@ class XLintGradlePluginFunctionalTest {
                 """
                 import sample.JavaLib
 
-                fun readName(lib: JavaLib): String = lib.name
+                fun readName(lib: JavaLib): String = lib.name!!
                 """.trimIndent()
             )
         }
@@ -133,12 +157,24 @@ class XLintGradlePluginFunctionalTest {
             "XLint should write an HTML report when enabled",
         )
         assertTrue(
-            File(projectDir, "build/analyzer-output/facts.txt").isFile,
+            File(projectDir, "build/analyzer-output/snapshot.json").isFile,
             "external analyzer task should run before xlintCheck",
+        )
+        assertTrue(
+            !result.output.contains("Unknown nullability backend"),
+            "nullaway backend should be available in the Gradle runner",
         )
         assertTrue(
             result.output.contains("Missing Nullability Annotation On Java"),
             "xlintCheck should print issue diagnostics to the Gradle output",
+        )
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Nullable Type"),
+            "snapshot nullable fact should route the rule to the nullable assertion diagnostic",
+        )
+        assertTrue(
+            !result.output.contains("Non-Null Assertion On Platform Type"),
+            "snapshot fact should prevent the platform assertion diagnostic",
         )
     }
 

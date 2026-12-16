@@ -405,6 +405,16 @@ Build-driven tools such as NullAwayAnnotator or Checker Framework whole-program
 inference only need a converter to this format; they are not required to
 implement a server.
 
+The Gradle plugin exposes a `nullaway` backend that uses `SnapshotFileAdapter` to
+load this file format through the backend option `file`. The adapter is only a
+snapshot JSON reader; the user-facing backend id names the analyzer. Because
+NullAwayAnnotator is build-driven, this backend is registered only by the
+Gradle runner and is not selectable from the XLint CLI.
+A configured snapshot file that is missing, blank, unreadable, or not a regular
+file fails fast with an `IllegalArgumentException`. Malformed JSON, unsupported
+protocol versions, and invalid facts are warned about and ignored, leaving
+unmatched declarations as `unknown`.
+
 ## Error handling
 
 JSON-RPC errors are reserved for protocol and transport failures:
@@ -436,13 +446,15 @@ interface NullabilityBackend {
 }
 ```
 
-Backend implementations:
+Backends are selected by a user-facing analyzer id (for example `default`,
+`source`, `jar-infer`, or the Gradle-only `nullaway`). Model adapters convert analyzer output
+into a `NullabilitySnapshot`:
 
-| Mode | Interface | Notes |
+| Input | Adapter / backend | Notes |
 | --- | --- | --- |
-| In-process | `BuiltinSourceBackend` | Conservative source analysis; no build |
-| RPC | `JsonRpcBackend` | Starts/connects to a server; usually uses `snapshot` |
-| File | `ModelFileBackend` | Reads a snapshot file produced by an offline tool |
+| In-process source analysis | `SourceNullabilityBackend` | Conservative source analysis; no build |
+| RPC | `JarInferNullabilityBackend` | Connects to the JarInfer query service; uses `xlint/analysis/snapshot` |
+| Snapshot file | `SnapshotFileAdapter` / `SnapshotFileFactSource` | Reads a snapshot JSON file produced by an offline tool |
 
 Resolution order for a Java declaration:
 

@@ -17,7 +17,7 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     /** Source set analyzed by `xlintCheck` (default: `main`). */
     val sourceSet: Property<String> = objects.property(String::class.java).convention("main")
 
-    /** Global nullability backend id (`default`, `source`, `jar-infer`, ...). */
+    /** Global nullability backend id (`default`, `source`, `jar-infer`; Gradle-only `nullaway`). */
     val nullabilityBackend: Property<String> = objects.property(String::class.java).convention("default")
 
     /** Per-scope backend ids, for example `jar` -> `jar-infer`, `source` -> `source`. */
@@ -33,6 +33,14 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
 
     fun report(action: Action<in XLintReportExtension>) {
         action.execute(report)
+    }
+
+    /** Gradle-only NullAwayAnnotator task and snapshot converter configuration. */
+    val nullAwayAnnotator: XLintNullAwayAnnotatorExtension =
+        objects.newInstance(XLintNullAwayAnnotatorExtension::class.java)
+
+    fun nullAwayAnnotator(action: Action<in XLintNullAwayAnnotatorExtension>) {
+        action.execute(nullAwayAnnotator)
     }
 
     /** Minimum confidence level. */
@@ -52,6 +60,14 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
 
     /** Make `xlintCheck` depend on the source set's compile/classes task. */
     val dependsOnCompile: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    /**
+     * Make `xlintCheck` depend on tasks producing compile/runtime classpath
+     * files (for example JARs of sibling Gradle projects), so that dependency
+     * classes exist before the analyzer starts. Defaults to true.
+     */
+    val dependsOnDependencies: Property<Boolean> =
+        objects.property(Boolean::class.java).convention(true)
 
     /**
      * Gradle-only analyzer contributions. Other Gradle plugins can register

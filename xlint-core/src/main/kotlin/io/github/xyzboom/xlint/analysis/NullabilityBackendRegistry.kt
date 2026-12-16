@@ -53,13 +53,7 @@ class ScopedNullabilityBackend(
 ) : NullabilityBackend {
     override fun snapshot(): JavaNullabilityModel {
         val models = listOf(defaultBackend) + scopedBackends.values
-        val facts = LinkedHashMap<Pair<Subject, Element>, NullabilityFact>()
-        for (backend in models) {
-            for (fact in backend.snapshot().facts()) {
-                facts[fact.subject to fact.element] = fact
-            }
-        }
-        return JavaNullabilityModel.fromSnapshot(NullabilitySnapshot(facts = facts.values.toList()))
+        return NullabilityFactMerger.mergeModels(models.map { it.snapshot() })
     }
 
     override fun query(subject: Subject, element: Element): JavaNullability {
@@ -104,6 +98,16 @@ class NullabilityBackendRegistry(
     }
 
     fun availableIds(): Set<String> = providers.keys
+
+    /**
+     * Returns a registry that additionally exposes host-specific providers
+     * (for example Gradle-only backends registered by the Gradle runner).
+     * When an additional provider has the same id as an existing provider, the
+     * later (additional) provider overrides the earlier one.
+     */
+    fun withProviders(vararg additionalProviders: NullabilityBackendProvider): NullabilityBackendRegistry {
+        return NullabilityBackendRegistry(providers.values + additionalProviders)
+    }
 
     companion object {
         /**
