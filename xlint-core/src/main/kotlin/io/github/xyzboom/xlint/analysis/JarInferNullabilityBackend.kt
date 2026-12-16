@@ -1,41 +1,33 @@
 package io.github.xyzboom.xlint.analysis
 
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
-import org.objectweb.asm.AnnotationVisitor
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.ClassVisitor
-import org.objectweb.asm.FieldVisitor
-import org.objectweb.asm.MethodVisitor
-import org.objectweb.asm.Opcodes
 import org.slf4j.LoggerFactory
 import java.io.BufferedReader
 import java.io.BufferedWriter
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 
 /**
  * Optional nullability backend backed by NullAway JarInfer.
  *
  * XLint launches its own long-lived query-service JVM
- * (`xlint-jar-infer-service`). That process loads `jar-infer-lib` in-process and
- * analyzes requested JAR/AAR files with WALA. The service is started once per
- * backend and handles multiple archives over stdin/stdout JSON lines, so XLint
- * does not pay JVM/WALA startup costs for every JAR.
+ * (`xlint-jar-infer-service`). That process loads `jar-infer-lib` in-process,
+ * analyzes requested JAR/AAR archives with WALA, parses the annotated output
+ * archive, and returns nullability facts over JSON lines. The service is
+ * started once per backend and handles multiple archives, so XLint does not pay
+ * JVM/WALA startup costs for every JAR.
  *
- * XLint parses the annotated archives written by the service into protocol
- * facts and exposes them through [NullabilityBackend]. Input archives are never
- * modified. Failures leave declarations [JavaNullability.UNKNOWN] so rules keep
- * their existing platform-type behavior.
+ * XLint only orchestrates requests and maps returned facts into
+ * [NullabilityBackend]. Input archives are never modified. Failures leave
+ * declarations [JavaNullability.UNKNOWN] so rules keep their existing
+ * platform-type behavior.
  */
 class JarInferNullabilityBackend(
     private val options: Map<String, String> = emptyMap(),
@@ -62,8 +54,7 @@ class JarInferNullabilityBackend(
         val facts = ArrayList<NullabilityFact>()
         for (archive in archives) {
             try {
-                val annotated = process(archive) ?: continue
-                facts.addAll(JarInferAnnotatedArchiveParser.parse(annotated))
+                process(archive)?.let(facts::addAll)
             } catch (e: Exception) {
                 logger.warn("JarInfer failed for {}: {}", archive, e.message)
             }
@@ -77,17 +68,10 @@ class JarInferNullabilityBackend(
         return model.lookup(subject, element)
     }
 
-    private fun process(input: Path): Path? {
+    private fun process(input: Path): List<NullabilityFact>? {
         val output = cacheOutput(input)
-        if (Files.isRegularFile(output) && Files.size(output) > 0) {
-            return output
-        }
         Files.createDirectories(output.parent)
-        return if (serviceClient.analyze(input, output, packageFilter)) {
-            output
-        } else {
-            null
-        }
+        return serviceClient.analyze(input, output, packageFilter)
     }
 
     private fun cacheOutput(input: Path): Path {
@@ -122,8 +106,9 @@ class JarInferNullabilityBackend(
  * Client for the persistent JarInfer helper process.
  *
  * Requests are newline-delimited JSON objects; the service replies with one
- * JSON line per request. Keeping the process alive lets multiple classpath
- * archives reuse the same WALA/JarInfer environment.
+ * JSON line per request containing the nullability facts parsed inside the
+ * service process. Keeping the process alive lets multiple classpath archives
+ * reuse the same WALA/JarInfer environment.
  */
 internal class JarInferQueryServiceClient(
     private val javaExecutable: String?,
@@ -136,15 +121,15 @@ internal class JarInferQueryServiceClient(
     private var reader: BufferedReader? = null
     private var shutdownHookRegistered = false
 
-    fun analyze(input: Path, output: Path, packageName: String): Boolean {
-        if (!ensureStarted()) return false
+    fun analyze(input: Path, output: Path, packageName: String): List<NullabilityFact>? {
+        if (!ensureStarted()) return null
         val request = mapOf(
             "input" to input.toAbsolutePath().normalize().toString(),
             "output" to output.toAbsolutePath().normalize().toString(),
             "package" to packageName,
         )
         return try {
-            val processWriter = writer ?: return false
+            val processWriter = writer ?: return null
             processWriter.write(gson.toJson(request))
             processWriter.newLine()
             processWriter.flush()
@@ -152,25 +137,61 @@ internal class JarInferQueryServiceClient(
             if (line == null) {
                 logger.warn("JarInfer query service terminated before replying for {}", input)
                 stop()
-                return false
+                return null
             }
             val response = JsonParser.parseString(line).asJsonObject
             val ok = response.get("ok")?.asBoolean == true
             if (!ok) {
                 val error = response.get("error")?.takeUnless { it.isJsonNull }?.asString ?: "unknown error"
                 logger.warn("JarInfer failed for {}: {}", input, error)
-                return false
+                return null
             }
-            val outputFile = output.toFile()
-            if (!outputFile.isFile || outputFile.length() == 0L) {
-                logger.warn("JarInfer did not produce an output archive for {}", input)
-                return false
-            }
-            true
+            parseFacts(response)
         } catch (e: Exception) {
             logger.warn("JarInfer query service failed for {}: {}", input, e.message)
             stop()
-            false
+            null
+        }
+    }
+
+    private fun parseFacts(response: JsonObject): List<NullabilityFact> {
+        val facts = response.getAsJsonArray("facts") ?: return emptyList()
+        return facts.mapNotNull { element ->
+            val obj = element.asJsonObject
+            val kind = obj.get("element")?.asString ?: return@mapNotNull null
+            val owner = obj.get("owner")?.asString ?: return@mapNotNull null
+            val name = obj.get("name")?.asString ?: return@mapNotNull null
+            val descriptor = obj.get("descriptor")?.asString ?: return@mapNotNull null
+            val value = when (obj.get("value")?.asString) {
+                "nullable" -> JavaNullability.NULLABLE
+                "nonNull" -> JavaNullability.NONNULL
+                else -> return@mapNotNull null
+            }
+            when (kind) {
+                "return" -> NullabilityFact(
+                    Subject.JavaMethod(owner, name, descriptor),
+                    Element.Return,
+                    value = value,
+                )
+
+                "parameter" -> {
+                    val index = obj.get("index")?.takeUnless { it.isJsonNull }?.asInt
+                        ?: return@mapNotNull null
+                    NullabilityFact(
+                        Subject.JavaMethod(owner, name, descriptor),
+                        Element.Parameter(index),
+                        value = value,
+                    )
+                }
+
+                "field" -> NullabilityFact(
+                    Subject.JavaField(owner, name, descriptor),
+                    Element.Field,
+                    value = value,
+                )
+
+                else -> null
+            }
         }
     }
 
@@ -270,145 +291,4 @@ object JarInferNullabilityBackendProvider : NullabilityBackendProvider {
 private fun Path.isJarOrAar(): Boolean {
     val name = fileName?.toString()?.lowercase() ?: return false
     return name.endsWith(".jar") || name.endsWith(".aar")
-}
-
-internal object JarInferAnnotatedArchiveParser {
-    fun parse(archive: Path): List<NullabilityFact> {
-        val name = archive.fileName?.toString()?.lowercase().orEmpty()
-        return if (name.endsWith(".aar")) {
-            parseAar(archive)
-        } else {
-            parseJar(archive)
-        }
-    }
-
-    private fun parseAar(archive: Path): List<NullabilityFact> {
-        ZipFile(archive.toFile()).use { zip ->
-            val classesEntry = zip.getEntry("classes.jar") ?: return emptyList()
-            val bytes = zip.getInputStream(classesEntry).use { it.readBytes() }
-            return parseJarBytes(bytes)
-        }
-    }
-
-    private fun parseJar(archive: Path): List<NullabilityFact> {
-        ZipFile(archive.toFile()).use { zip ->
-            val facts = ArrayList<NullabilityFact>()
-            for (entry in zip.entries()) {
-                if (!entry.name.endsWith(".class")) continue
-                val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                facts.addAll(parseClass(bytes))
-            }
-            return facts
-        }
-    }
-
-    private fun parseJarBytes(bytes: ByteArray): List<NullabilityFact> {
-        val facts = ArrayList<NullabilityFact>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (!entry.name.endsWith(".class")) continue
-                val classBytes = ByteArrayOutputStream().also { out -> zip.copyTo(out) }.toByteArray()
-                facts.addAll(parseClass(classBytes))
-            }
-        }
-        return facts
-    }
-
-    private fun parseClass(bytes: ByteArray): List<NullabilityFact> {
-        val facts = ArrayList<NullabilityFact>()
-        ClassReader(bytes).accept(
-            object : ClassVisitor(Opcodes.ASM9) {
-                private lateinit var owner: String
-
-                override fun visit(
-                    version: Int,
-                    access: Int,
-                    name: String,
-                    signature: String?,
-                    superName: String?,
-                    interfaces: Array<out String>?,
-                ) {
-                    owner = name
-                }
-
-                override fun visitField(
-                    access: Int,
-                    name: String,
-                    descriptor: String,
-                    signature: String?,
-                    value: Any?,
-                ): FieldVisitor {
-                    val fieldDescriptor = descriptor
-                    return object : FieldVisitor(Opcodes.ASM9) {
-                        override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
-                            val value = nullabilityFromAnnotation(descriptor) ?: return null
-                            facts.add(
-                                NullabilityFact(
-                                    Subject.JavaField(owner, name, descriptor = fieldDescriptor),
-                                    Element.Field,
-                                    value = value,
-                                )
-                            )
-                            return null
-                        }
-                    }
-                }
-
-                override fun visitMethod(
-                    access: Int,
-                    name: String,
-                    descriptor: String,
-                    signature: String?,
-                    exceptions: Array<out String>?,
-                ): MethodVisitor {
-                    return object : MethodVisitor(Opcodes.ASM9) {
-                        private var returnNullability: JavaNullability? = null
-                        private val parameterNullability = LinkedHashMap<Int, JavaNullability>()
-
-                        override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
-                            nullabilityFromAnnotation(descriptor)?.let { returnNullability = it }
-                            return null
-                        }
-
-                        override fun visitParameterAnnotation(
-                            parameter: Int,
-                            descriptor: String,
-                            visible: Boolean,
-                        ): AnnotationVisitor? {
-                            nullabilityFromAnnotation(descriptor)?.let {
-                                parameterNullability.putIfAbsent(parameter, it)
-                            }
-                            return null
-                        }
-
-                        override fun visitEnd() {
-                            if (name != "<clinit>") {
-                                val subject = Subject.JavaMethod(owner, name, descriptor)
-                                if (name != "<init>") {
-                                    returnNullability?.let {
-                                        facts.add(NullabilityFact(subject, Element.Return, value = it))
-                                    }
-                                }
-                                for ((parameter, value) in parameterNullability) {
-                                    facts.add(NullabilityFact(subject, Element.Parameter(parameter), value = value))
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
-        )
-        return facts
-    }
-
-    private fun nullabilityFromAnnotation(descriptor: String): JavaNullability? {
-        val simpleName = descriptor.removePrefix("L").removeSuffix(";").substringAfterLast('/')
-        return when (simpleName) {
-            "Nullable", "CheckForNull", "AllowNull" -> JavaNullability.NULLABLE
-            "Nonnull", "NonNull", "NotNull" -> JavaNullability.NONNULL
-            else -> null
-        }
-    }
 }
