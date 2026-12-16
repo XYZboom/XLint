@@ -1,6 +1,8 @@
 package io.github.xyzboom.xlint
 
 import com.github.tnoalex.specs.AnalyzerSpec
+import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
+import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import io.github.xyzboom.xlint.config.loadConfig
 import io.github.xyzboom.xlint.processor.IJavaProcessor
@@ -22,7 +24,8 @@ class XLintApplication private constructor(
     fun run(): XLintContext {
         var result: XLintContext? = null
         compilerEnvContext.runAnalyze {
-            val context = XLintContext(this, analyzerSpec.confidenceLevel)
+            val nullabilityBackend = NullabilityQueryClient(DefaultNullabilityQueryService())
+            val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
             val providers = ServiceLoader.load(IProcessorProvider::class.java)
             val processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
                 providers.flatMap { it.getProcessorFromNames(analyzerSpec.debugSpec.disableAnyElse) }
