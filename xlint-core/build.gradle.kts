@@ -10,6 +10,7 @@ dependencies {
     implementation("org.mvel:mvel2:2.5.0.Final")
     implementation("org.reflections:reflections:0.10.2")
     implementation("org.ow2.asm:asm:9.7")
+    implementation("com.google.code.gson:gson:2.10.1")
     api("org.jetbrains.kotlin:kotlin-analysis-api:2.5.0")
 }
 

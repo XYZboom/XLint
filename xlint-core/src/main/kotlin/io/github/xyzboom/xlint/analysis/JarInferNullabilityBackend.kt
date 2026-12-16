@@ -1,5 +1,7 @@
 package io.github.xyzboom.xlint.analysis
 
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import org.objectweb.asm.AnnotationVisitor
 import org.objectweb.asm.ClassReader
@@ -8,28 +10,32 @@ import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import org.slf4j.LoggerFactory
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
  * Optional nullability backend backed by NullAway JarInfer.
  *
- * JarInfer is an external JVM bytecode analyzer. XLint discovers JAR/AAR
- * artifacts from [ICompilerEnvContext.classpath], runs JarInfer on a copy in
- * the cache directory, and parses the annotations it writes to the processed
- * archive. The input archive is never modified.
+ * XLint launches its own long-lived query-service JVM
+ * (`xlint-jar-infer-service`). That process loads `jar-infer-lib` in-process and
+ * analyzes requested JAR/AAR files with WALA. The service is started once per
+ * backend and handles multiple archives over stdin/stdout JSON lines, so XLint
+ * does not pay JVM/WALA startup costs for every JAR.
  *
- * If the tool is missing, fails, or an output archive cannot be parsed, the
- * backend keeps returning [JavaNullability.UNKNOWN] so rules preserve their
- * existing platform-type behavior.
+ * XLint parses the annotated archives written by the service into protocol
+ * facts and exposes them through [NullabilityBackend]. Input archives are never
+ * modified. Failures leave declarations [JavaNullability.UNKNOWN] so rules keep
+ * their existing platform-type behavior.
  */
 class JarInferNullabilityBackend(
     private val options: Map<String, String> = emptyMap(),
@@ -37,11 +43,15 @@ class JarInferNullabilityBackend(
 ) : NullabilityBackend {
     private val logger = LoggerFactory.getLogger(JarInferNullabilityBackend::class.java)
 
-    private val executable: Path? = options["executable"]?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
-    private val javaExecutable: Path? = options["java"]?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
     private val cacheDir: Path = options["cacheDir"]?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
         ?: Path.of(System.getProperty("java.io.tmpdir"), "xlint-jar-infer")
     private val packageFilter: String = options["package"]?.trim().orEmpty()
+
+    private val serviceClient = JarInferQueryServiceClient(
+        javaExecutable = options["java"]?.takeIf { it.isNotBlank() },
+        serviceClasspath = options["serviceClasspath"]?.takeIf { it.isNotBlank() },
+        logger = logger,
+    )
 
     private val archives: List<Path> = classpath
         .map { it.toAbsolutePath().normalize() }
@@ -68,79 +78,32 @@ class JarInferNullabilityBackend(
     }
 
     private fun process(input: Path): Path? {
-        val tool = executable
-        if (tool == null || !Files.isRegularFile(tool)) {
-            logger.warn("JarInfer executable is not configured or does not exist: {}", tool)
-            return null
-        }
-        val output = cacheOutput(input, tool)
+        val output = cacheOutput(input)
         if (Files.isRegularFile(output) && Files.size(output) > 0) {
             return output
         }
         Files.createDirectories(output.parent)
-        val command = buildList {
-            if (tool.fileName.toString().endsWith(".jar", ignoreCase = true)) {
-                add(javaExecutable?.toString() ?: defaultJavaExecutable())
-                add("-jar")
-                add(tool.toString())
-            } else {
-                add(tool.toString())
-            }
-            add("-b")
-            add("-i")
-            add(input.toString())
-            add("-o")
-            add(output.toString())
-            if (packageFilter.isNotEmpty()) {
-                add("-p")
-                add(packageFilter)
-            }
-        }
-        val logFile = output.resolveSibling(output.fileName.toString() + ".log")
-        val process = ProcessBuilder(command)
-            .redirectErrorStream(true)
-            .redirectOutput(logFile.toFile())
-            .start()
-        val finished = process.waitFor(5, TimeUnit.MINUTES)
-        if (!finished) {
-            process.destroyForcibly()
-            logger.warn("JarInfer timed out for {}", input)
-            return null
-        }
-        val log = if (Files.exists(logFile)) {
-            Files.readString(logFile).takeLast(4096)
+        return if (serviceClient.analyze(input, output, packageFilter)) {
+            output
         } else {
-            ""
+            null
         }
-        if (process.exitValue() != 0 || !Files.isRegularFile(output) || Files.size(output) == 0L) {
-            logger.warn(
-                "JarInfer failed for {} with exit code {}: {}",
-                input,
-                process.exitValue(),
-                log.trim(),
-            )
-            return null
-        }
-        return output
     }
 
-    private fun cacheOutput(input: Path, tool: Path): Path {
-        val key = cacheKey(input, tool)
+    private fun cacheOutput(input: Path): Path {
+        val key = cacheKey(input)
         val extension = if (input.fileName.toString().endsWith(".aar", ignoreCase = true)) "aar" else "jar"
         val baseName = input.fileName.toString().substringBeforeLast('.')
         return cacheDir.resolve(key).resolve("$baseName.$extension")
     }
 
-    private fun cacheKey(input: Path, tool: Path): String {
+    private fun cacheKey(input: Path): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val parts = listOf(
+            CACHE_FORMAT_VERSION,
             input.toAbsolutePath().normalize().toString(),
             Files.size(input).toString(),
             Files.getLastModifiedTime(input).toMillis().toString(),
-            tool.toAbsolutePath().normalize().toString(),
-            tool.fileName.toString(),
-            Files.size(tool).toString(),
-            Files.getLastModifiedTime(tool).toMillis().toString(),
             packageFilter,
         )
         for (part in parts) {
@@ -150,10 +113,142 @@ class JarInferNullabilityBackend(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    companion object {
+        private const val CACHE_FORMAT_VERSION = "xlint-jar-infer-service:1.0"
+    }
+}
+
+/**
+ * Client for the persistent JarInfer helper process.
+ *
+ * Requests are newline-delimited JSON objects; the service replies with one
+ * JSON line per request. Keeping the process alive lets multiple classpath
+ * archives reuse the same WALA/JarInfer environment.
+ */
+internal class JarInferQueryServiceClient(
+    private val javaExecutable: String?,
+    private val serviceClasspath: String?,
+    private val logger: org.slf4j.Logger,
+) {
+    private val gson = Gson()
+    private var process: Process? = null
+    private var writer: BufferedWriter? = null
+    private var reader: BufferedReader? = null
+    private var shutdownHookRegistered = false
+
+    fun analyze(input: Path, output: Path, packageName: String): Boolean {
+        if (!ensureStarted()) return false
+        val request = mapOf(
+            "input" to input.toAbsolutePath().normalize().toString(),
+            "output" to output.toAbsolutePath().normalize().toString(),
+            "package" to packageName,
+        )
+        return try {
+            val processWriter = writer ?: return false
+            processWriter.write(gson.toJson(request))
+            processWriter.newLine()
+            processWriter.flush()
+            val line = reader?.readLine()
+            if (line == null) {
+                logger.warn("JarInfer query service terminated before replying for {}", input)
+                stop()
+                return false
+            }
+            val response = JsonParser.parseString(line).asJsonObject
+            val ok = response.get("ok")?.asBoolean == true
+            if (!ok) {
+                val error = response.get("error")?.takeUnless { it.isJsonNull }?.asString ?: "unknown error"
+                logger.warn("JarInfer failed for {}: {}", input, error)
+                return false
+            }
+            val outputFile = output.toFile()
+            if (!outputFile.isFile || outputFile.length() == 0L) {
+                logger.warn("JarInfer did not produce an output archive for {}", input)
+                return false
+            }
+            true
+        } catch (e: Exception) {
+            logger.warn("JarInfer query service failed for {}: {}", input, e.message)
+            stop()
+            false
+        }
+    }
+
+    private fun ensureStarted(): Boolean {
+        if (process?.isAlive == true && writer != null && reader != null) return true
+        stop()
+        val classpath = serviceClasspath ?: defaultServiceClasspath()
+        if (classpath.isBlank()) {
+            logger.warn("JarInfer query service classpath is empty")
+            return false
+        }
+        val command = listOf(
+            javaExecutable ?: defaultJavaExecutable(),
+            "-cp",
+            classpath,
+            SERVICE_MAIN_CLASS,
+        )
+        return try {
+            val started = ProcessBuilder(command)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            process = started
+            writer = started.outputStream.bufferedWriter()
+            reader = started.inputStream.bufferedReader()
+            if (!shutdownHookRegistered) {
+                shutdownHookRegistered = true
+                Runtime.getRuntime().addShutdownHook(Thread { stop() })
+            }
+            true
+        } catch (e: Exception) {
+            logger.warn("Unable to start JarInfer query service: {}", e.message)
+            stop()
+            false
+        }
+    }
+
+    private fun stop() {
+        runCatching { writer?.close() }
+        runCatching { reader?.close() }
+        writer = null
+        reader = null
+        val current = process
+        process = null
+        if (current != null && current.isAlive) {
+            current.destroy()
+            runCatching { current.waitFor(2, TimeUnit.SECONDS) }
+            if (current.isAlive) current.destroyForcibly()
+        }
+    }
+
     private fun defaultJavaExecutable(): String {
         val suffix = if (System.getProperty("os.name").lowercase().contains("windows")) "java.exe" else "java"
         val candidate = Path.of(System.getProperty("java.home"), "bin", suffix)
         return if (Files.isExecutable(candidate)) candidate.toString() else "java"
+    }
+
+    private fun defaultServiceClasspath(): String {
+        val entries = LinkedHashSet<String>()
+        System.getProperty("java.class.path")
+            ?.split(File.pathSeparator)
+            ?.filter { it.isNotBlank() }
+            ?.let(entries::addAll)
+        var loader: ClassLoader? = Thread.currentThread().contextClassLoader
+        while (loader != null) {
+            if (loader is URLClassLoader) {
+                for (url in loader.urLs) {
+                    if (url.protocol == "file") {
+                        runCatching { Path.of(url.toURI()).toString() }.getOrNull()?.let(entries::add)
+                    }
+                }
+            }
+            loader = loader.parent
+        }
+        return entries.joinToString(File.pathSeparator)
+    }
+
+    companion object {
+        private const val SERVICE_MAIN_CLASS = "com.github.tnoalex.jarinfer.service.JarInferQueryService"
     }
 }
 
