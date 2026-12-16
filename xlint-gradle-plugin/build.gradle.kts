@@ -1,5 +1,18 @@
 plugins {
+    kotlin("jvm") version "2.4.20"
     `java-gradle-plugin`
+}
+
+group = "com.github.tnoalex"
+version = "1.0-SNAPSHOT"
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+kotlin {
+    jvmToolchain(17)
 }
 
 dependencies {

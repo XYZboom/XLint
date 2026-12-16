@@ -5,6 +5,8 @@ package io.github.xyzboom.xlint.gradle
  * `xlint-cli`. Keep field names in sync with `XLintRunConfig`.
  */
 data class XLintGradleRunConfig(
+    val sourcePaths: List<String> = emptyList(),
+    val sourcePathPrefix: String? = null,
     val majorLang: String = "kotlin",
     val withLang: String? = null,
     val sourcePath: String = "",

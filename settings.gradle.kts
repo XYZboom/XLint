@@ -1,4 +1,7 @@
 pluginManagement {
+    includeBuild("xlint-gradle-plugin") {
+        name = "xlint-plugin-build"
+    }
     repositories {
         mavenCentral()
         gradlePluginPortal()

@@ -112,25 +112,16 @@ class XLintGradlePlugin : Plugin<Project> {
         extension: XLintExtension,
         task: JavaExec,
     ) {
-        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
-            ?: throw GradleException(
-                "XLint Gradle plugin requires a Java/Kotlin source set container; " +
-                    "apply the `java` or `kotlin(\"jvm\")` plugin first"
-            )
-        val sourceSetName = extension.sourceSet.get()
-        val sourceSet = sourceSets.findByName(sourceSetName)
-            ?: throw GradleException("Unknown XLint source set '$sourceSetName'")
-        val sourceDirs = collectSourceDirs(project, sourceSet)
-        if (sourceDirs.isEmpty()) {
+        val inputs = collectAnalysisInputs(project, extension)
+        if (inputs.sourceDirs.isEmpty()) {
             throw GradleException(
-                "No existing source directories found in source set '$sourceSetName'"
+                "No existing source directories found for source set '${extension.sourceSet.get()}'"
             )
         }
+        val sourceDirs = inputs.sourceDirs
         val sourceRoot = commonAncestor(sourceDirs)
-        val hasJava = sourceSet.java.srcDirs.any { it.exists() } ||
-            containsSourceWithExtension(sourceDirs, ".java")
-        val hasKotlin = collectKotlinSourceDirs(project, sourceSet).isNotEmpty() ||
-            containsSourceWithExtension(sourceDirs, ".kt")
+        val hasJava = containsSourceWithExtension(sourceDirs, ".java")
+        val hasKotlin = containsSourceWithExtension(sourceDirs, ".kt") || !hasJava
         val majorLanguage = if (hasKotlin) "kotlin" else "java"
         val reportFormats = extension.report.selectedFormats()
         val reportDir = extension.report.outputDir.get().asFile
@@ -138,17 +129,18 @@ class XLintGradlePlugin : Plugin<Project> {
             reportDir.mkdirs()
         }
 
-        val classpath = LinkedHashSet<String>()
-        (sourceSet.compileClasspath.files + sourceSet.runtimeClasspath.files)
+        val classpath = inputs.classpath
             .filter { it.exists() }
             .map { it.absolutePath }
-            .forEach(classpath::add)
+            .distinct()
 
         val config = XLintGradleRunConfig(
+            sourcePaths = sourceDirs.map { it.absolutePath },
+            sourcePathPrefix = sourceRoot.absolutePath,
             majorLang = majorLanguage,
             withLang = if (hasKotlin && hasJava) "java" else null,
-            sourcePath = sourceRoot.absolutePath,
-            classpath = classpath.toList(),
+            sourcePath = sourceDirs.first().absolutePath,
+            classpath = classpath,
             jdkHome = extension.jdkHome.orNull,
             languageVersion = extension.kotlinVersion.get(),
             apiVersion = extension.apiVersion.get(),
@@ -283,6 +275,46 @@ class XLintGradlePlugin : Plugin<Project> {
                 XLintGradleBackendSpec(id, scopedOptions[scope].orEmpty())
             },
         )
+    }
+
+    private data class AnalysisInputs(
+        val sourceDirs: List<File>,
+        val classpath: List<File>,
+    )
+
+    private fun collectAnalysisInputs(
+        project: Project,
+        extension: XLintExtension,
+    ): AnalysisInputs {
+        val sourceSetName = extension.sourceSet.get()
+        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+        if (sourceSets != null) {
+            val sourceSet = sourceSets.findByName(sourceSetName)
+                ?: throw GradleException("Unknown XLint source set '$sourceSetName'")
+            val sourceDirs = collectSourceDirs(project, sourceSet)
+            if (sourceDirs.isNotEmpty() || project.subprojects.isEmpty()) {
+                val classpath = LinkedHashSet<File>()
+                classpath.addAll(sourceSet.compileClasspath.files)
+                classpath.addAll(sourceSet.runtimeClasspath.files)
+                return AnalysisInputs(sourceDirs, classpath.toList())
+            }
+        }
+
+        // Multi-project root application: aggregate the selected source set
+        // from all subprojects. Also covers a root that applies a JVM plugin
+        // but has no source directories of its own.
+        val sourceDirs = LinkedHashSet<File>()
+        val classpath = LinkedHashSet<File>()
+        for (subproject in project.allprojects) {
+            if (subproject == project) continue
+            val subSourceSets = subproject.extensions.findByType(SourceSetContainer::class.java)
+                ?: continue
+            val sourceSet = subSourceSets.findByName(sourceSetName) ?: continue
+            sourceDirs.addAll(collectSourceDirs(subproject, sourceSet))
+            classpath.addAll(sourceSet.compileClasspath.files)
+            classpath.addAll(sourceSet.runtimeClasspath.files)
+        }
+        return AnalysisInputs(sourceDirs.toList(), classpath.toList())
     }
 
     private fun collectSourceDirs(project: Project, sourceSet: org.gradle.api.tasks.SourceSet): List<File> {
