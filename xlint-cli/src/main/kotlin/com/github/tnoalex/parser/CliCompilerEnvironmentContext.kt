@@ -28,6 +28,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
     AutoCloseable, ICompilerEnvContext {
     private val disposable: Disposable = Disposer.newDisposable()
 
+    override val classpath: List<Path> = compilerSpec.classpath
     private lateinit var sourceModule: KaSourceModule
     private val session: StandaloneAnalysisAPISession
 
