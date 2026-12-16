@@ -16,7 +16,7 @@ import com.intellij.psi.impl.source.tree.LeafPsiElement
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
-import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
+import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
@@ -27,6 +27,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaSuccessCallInfo
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.isLocal
@@ -75,6 +76,20 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 // in a.b!! a.b is the base expression
                 val base = expression.baseExpression ?: return@analyze
                 val type = base.expressionType ?: return@analyze
+                val inferred = nullabilityOf(context, base)
+                if (inferred == JavaNullability.NONNULL) return@analyze
+                if (inferred == JavaNullability.NULLABLE) {
+                    if (context.confidenceLevel <= NonNullAssertionOnNullableTypeIssue.normal) {
+                        context.reportIssue(
+                            NonNullAssertionOnNullableTypeIssue(
+                                expression.filePath,
+                                expression.text.orEmpty(),
+                                expression.startLine
+                            )
+                        )
+                    }
+                    return@analyze
+                }
                 if (type.hasFlexibleNullability || type.isNullable) {
                     if (context.confidenceLevel <= NonNullAssertionOnPlatformTypeIssue.normal && type.isFlexibleRecursive()) {
                         context.reportIssue(
@@ -113,6 +128,10 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 val expectedType = expression.expectedType ?: return@analyze
                 val leftExpr = expression.left
                 val leftType = leftExpr.expressionType ?: return@analyze
+                val inferred = nullabilityOf(context, leftExpr)
+                if (inferred == JavaNullability.NONNULL || inferred == JavaNullability.NULLABLE) {
+                    return@analyze
+                }
                 if (!leftType.isMarkedNullable && expectedType.isNullable) {
                     context.reportIssue(
                         UncertainNullablePlatformExpressionUsageIssue(
@@ -158,9 +177,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     if (isNotPlatformType) continue
                     val needType = needArg.returnType
                     if (needType.hasFlexibleNullability) {
-                        val inferred = calleeTarget.toJavaMethodSubject()
-                            ?.let { context.queryNullability(it, Element.Parameter(index)) }
-                            ?: JavaNullability.UNKNOWN
+                        val inferred = context.nullabilityOf(calleeTarget, Element.Parameter(index))
                         if (inferred == JavaNullability.NULLABLE) continue
                         val targetPsi = calleeTarget.psi
                         context.reportIssue(
@@ -187,7 +204,9 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             if (callerExpr !is KtExpression) return
             analyze {
                 val callerType = callerExpr.expressionType ?: return@analyze
-                if (callerType.isNullable && callerType.isFlexibleRecursive()) {
+                val inferred = nullabilityOf(context, callerExpr)
+                if (inferred == JavaNullability.NONNULL) return@analyze
+                if (inferred == JavaNullability.NULLABLE || (callerType.isNullable && callerType.isFlexibleRecursive())) {
                     context.reportIssue(
                         UncertainNullablePlatformCallerIssue(
                             callerExpr.filePath,
@@ -214,19 +233,18 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     if (callInfo !is KaSuccessCallInfo) return@analyze
                     when (val call = callInfo.call) {
                         is KaFunctionCall<*> -> {
-                            val inferred = call.symbol.toJavaMethodSubject()
-                                ?.let { context.queryNullability(it, Element.Return) }
-                                ?: JavaNullability.UNKNOWN
+                            val inferred = context.nullabilityOf(call.symbol, Element.Return)
                             if (inferred != JavaNullability.NONNULL) {
                                 reportPlatformExpressionUsage(expression, expectedType, type)
                             }
                         }
 
                         is KaVariableAccessCall -> {
-                            // Java getters accessed as Kotlin properties are variable calls,
-                            // but their platform results have the same non-null use-site risk.
-                            if (call.symbol is KaSyntheticJavaPropertySymbol && !isElvisLeftOperand(expression)) {
-                                reportPlatformExpressionUsage(expression, expectedType, type)
+                            val inferred = context.nullabilityOf(call.symbol)
+                            if (inferred != JavaNullability.NONNULL && !isElvisLeftOperand(expression)) {
+                                if (call.symbol is KaSyntheticJavaPropertySymbol || call.symbol is KaJavaFieldSymbol) {
+                                    reportPlatformExpressionUsage(expression, expectedType, type)
+                                }
                             }
                             tryReportProperty(call.symbol)
                         }
@@ -279,6 +297,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
         }
 
         private fun KaSession.tryReportProperty(property: KaVariableSymbol) {
+            val inferred = context.nullabilityOf(property)
+            if (inferred == JavaNullability.NONNULL) return
             // skip libraries
             if (property.containingFile == null) return
             val propertyType = property.returnType

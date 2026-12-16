@@ -3,12 +3,15 @@ package io.github.xyzboom.xlint.analysis
 import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
+import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiWildcardType
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
+import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 
 /**
  * Builds the protocol subject for a Java callable symbol.
@@ -34,6 +37,27 @@ fun PsiMethod.toJavaMethodSubject(): Subject.JavaMethod? {
         append(returnType?.jvmDescriptor() ?: "V")
     }
     return Subject.JavaMethod(owner = owner, name = methodName, descriptor = descriptor)
+}
+
+fun KaJavaFieldSymbol.toJavaFieldSubject(): Subject.JavaField? {
+    if (origin != KaSymbolOrigin.JAVA_SOURCE && origin != KaSymbolOrigin.JAVA_LIBRARY) {
+        return null
+    }
+    val field = psi as? PsiField ?: return null
+    return field.toJavaFieldSubject()
+}
+
+fun PsiField.toJavaFieldSubject(): Subject.JavaField? {
+    val owner = containingClass?.jvmInternalName() ?: return null
+    return Subject.JavaField(owner = owner, name = name, descriptor = type.jvmDescriptor())
+}
+
+/**
+ * A synthetic Java property is exposed through its Java getter. Its result
+ * nullability is the nullability of the corresponding Java method return.
+ */
+fun KaSyntheticJavaPropertySymbol.toJavaGetterSubject(): Subject.JavaMethod? {
+    return javaGetterSymbol.toJavaMethodSubject()
 }
 
 private fun PsiClass.jvmInternalName(): String? {

@@ -1,7 +1,11 @@
 package com.github.tnoalex
 
 import com.github.tnoalex.issues.kotlin.withJava.NullablePassedToPlatformParamIssue
+import com.github.tnoalex.issues.kotlin.withJava.PlatformArgumentPassedToNonNullKotlinParamIssue
 import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformExpressionUsageIssue
+import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnNullableTypeIssue
+import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
+import com.github.tnoalex.processor.kotlin.withJava.PlatformArgumentToNonNullKotlinParameterProcessor
 import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
@@ -10,6 +14,7 @@ import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import io.github.xyzboom.xlint.analysis.Subject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class NullabilityBackendIntegrationTest {
@@ -52,6 +57,84 @@ class NullabilityBackendIntegrationTest {
             val issues = collectIssues<UncertainNullablePlatformExpressionUsageIssue>(this)
             assertEquals(1, issues.size)
             assertFalse(issues.any { it.startLine == 22 })
+        }
+    }
+
+    @Test
+    fun nonNullGetterAnswerSuppressesJavaGetterPlatformUsageIssue() {
+        val method = Subject.JavaMethod(
+            owner = "javaGetterPlatformUsage/GetterBean",
+            name = "getText",
+            descriptor = "()Ljava/lang/String;",
+        )
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NONNULL))
+
+        runWithCompilerEnv("resources@javaGetterPlatformUsage", backend) { env ->
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            val issues = collectIssues<UncertainNullablePlatformExpressionUsageIssue>(this)
+            assertEquals(setOf(10, 24), issues.map { it.startLine }.toSet())
+        }
+    }
+
+    @Test
+    fun nonNullFieldAnswerSuppressesJavaFieldPlatformUsageIssue() {
+        val field = Subject.JavaField(
+            owner = "javaFieldPlatformUsage/FieldBean",
+            name = "text",
+            descriptor = "Ljava/lang/String;",
+        )
+        val backend = StubBackend(mapOf((field to Element.Field) to JavaNullability.NONNULL))
+
+        runWithCompilerEnv("resources@javaFieldPlatformUsage", backend) { env ->
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            val issues = collectIssues<UncertainNullablePlatformExpressionUsageIssue>(this)
+            assertTrue(issues.isEmpty())
+        }
+    }
+
+    @Test
+    fun nonNullReturnAnswerSuppressesNonNullAssertionOnPlatformType() {
+        val method = Subject.JavaMethod(owner = "A", name = "func", descriptor = "()LA;")
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NONNULL))
+
+        runWithCompilerEnv("resources@nonnullAssertionOnPlatformType", backend) { env ->
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            assertTrue(collectIssues<NonNullAssertionOnPlatformTypeIssue>(this).isEmpty())
+        }
+    }
+
+    @Test
+    fun nullableReturnAnswerReportsNonNullAssertionOnNullableType() {
+        val method = Subject.JavaMethod(owner = "A", name = "func", descriptor = "()LA;")
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NULLABLE))
+
+        runWithCompilerEnv("resources@nonnullAssertionOnPlatformType", backend) { env ->
+            confidenceLevel = com.github.tnoalex.issues.ConfidenceLevel.EXTREMELY_LOW
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            assertTrue(collectIssues<NonNullAssertionOnPlatformTypeIssue>(this).isEmpty())
+            val issues = collectIssues<NonNullAssertionOnNullableTypeIssue>(this)
+            assertEquals(1, issues.size)
+            assertEquals(2, issues.single().startLine)
+        }
+    }
+
+    @Test
+    fun nonNullParameterAnswerSuppressesPlatformArgumentIssue() {
+        val method = Subject.JavaMethod(
+            owner = "platformArgumentToKotlin/JavaCaller",
+            name = "call",
+            descriptor = "(Ljava/lang/String;)V",
+        )
+        val backend = StubBackend(mapOf((method to Element.Parameter(0)) to JavaNullability.NONNULL))
+
+        runWithCompilerEnv("resources@platformArgumentToKotlin", backend) { env ->
+            val processor = PlatformArgumentToNonNullKotlinParameterProcessor()
+            runProcessorOnAllJavaFiles(env, this, processor)
+            assertTrue(collectIssues<PlatformArgumentPassedToNonNullKotlinParamIssue>(this).isEmpty())
         }
     }
 }

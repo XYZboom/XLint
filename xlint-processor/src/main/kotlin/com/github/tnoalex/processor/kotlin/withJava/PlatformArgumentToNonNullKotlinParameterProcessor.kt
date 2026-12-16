@@ -8,6 +8,8 @@ import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
 import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.visitor.JavaXLintRecursiveElementVisitor
@@ -45,12 +47,15 @@ class PlatformArgumentToNonNullKotlinParameterProcessor : IJavaProcessor {
                 if (argument is PsiLiteralExpression || argument is PsiNewExpression || argument is PsiArrayInitializerExpression) continue
                 val type = argument.type ?: continue
                 if (type is PsiPrimitiveType || type is PsiArrayType) continue
-                val resolvedValue = when (argument) {
-                    is PsiReferenceExpression -> argument.resolve() as? PsiModifierListOwner
-                    is PsiMethodCallExpression -> argument.methodExpression.resolve() as? PsiModifierListOwner
+                val resolvedValue: PsiElement? = when (argument) {
+                    is PsiReferenceExpression -> argument.resolve()
+                    is PsiMethodCallExpression -> argument.methodExpression.resolve()
                     else -> null
                 }
-                if (resolvedValue?.modifierList?.annotations?.any { annotation ->
+                val inferred = context.nullabilityOf(resolvedValue)
+                if (inferred == JavaNullability.NONNULL) continue
+                val resolvedOwner = resolvedValue as? PsiModifierListOwner
+                if (inferred == JavaNullability.UNKNOWN && resolvedOwner?.modifierList?.annotations?.any { annotation ->
                         val name = annotation.qualifiedName.orEmpty()
                         name.contains("NotNull", true) || name.contains("NonNull", true) ||
                             name.contains("Nullable", true) || name.contains("CheckForNull", true)
