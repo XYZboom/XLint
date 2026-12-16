@@ -9,6 +9,7 @@ import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformTypeIn
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnNullableTypeIssue
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
 import com.github.tnoalex.processor.utils.filePath
+import com.github.tnoalex.processor.utils.safeStartLine
 import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
@@ -187,7 +188,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                                 expression.startLine,
                                 targetPsi?.containingFile?.filePath ?: "unknown file",
                                 calleeTarget.name?.toString() ?: "unknown method",
-                                targetPsi?.startLine ?: -1,
+                                targetPsi?.safeStartLine ?: -1,
                                 index
                             )
                         )
@@ -310,7 +311,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         psi?.filePath ?: "unknown file",
                         psi?.text ?: "unknown text",
                         property.name.toString(),
-                        psi?.startLine ?: -1,
+                        psi?.safeStartLine ?: -1,
                         propertyType.upperBoundIfFlexible().toString(),
                         propertyType.lowerBoundIfFlexible().toString(),
                         property.isTopLevel,
