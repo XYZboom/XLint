@@ -132,7 +132,10 @@ class XLintGradlePlugin : Plugin<Project> {
         val hasKotlin = collectKotlinSourceDirs(project, sourceSet).isNotEmpty() ||
             containsSourceWithExtension(sourceDirs, ".kt")
         val majorLanguage = if (hasKotlin) "kotlin" else "java"
-        val reportDir = extension.reportDir.get().asFile.apply { mkdirs() }
+        val reportDir = extension.reportDir.get().asFile
+        if (extension.jsonReport.get()) {
+            reportDir.mkdirs()
+        }
 
         val classpath = LinkedHashSet<String>()
         (sourceSet.compileClasspath.files + sourceSet.runtimeClasspath.files)
@@ -153,6 +156,8 @@ class XLintGradlePlugin : Plugin<Project> {
             resultOutPath = reportDir.absolutePath,
             resultOutPrefix = "",
             resultFormat = extension.resultFormat.get(),
+            consoleReport = extension.consoleReport.get(),
+            jsonReport = extension.jsonReport.get(),
             severityLevel = extension.severityLevel.get(),
             confidenceLevel = extension.confidenceLevel.get(),
             extendRulePath = null,

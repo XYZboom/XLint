@@ -49,6 +49,7 @@ object XLintRunner {
 
     @JvmStatic
     fun run(config: XLintRunConfig) {
+        val consoleOut = System.out
         StdOutErrWrapper.init()
         val compilerSpec = KotlinCompilerSpec(
             srcPath = Path.of(config.sourcePath),
@@ -88,7 +89,12 @@ object XLintRunner {
             .create(backendConfig, environment = compiler)
         val application = XLintApplication(analyzerSpec, compiler, backend)
         val context = application.run()
-        Reporter(analyzerSpec.formatterSpec, context).report()
+        if (config.jsonReport) {
+            Reporter(analyzerSpec.formatterSpec, context).report()
+        }
+        if (config.consoleReport) {
+            ConsoleReporter.report(context, consoleOut)
+        }
     }
 
     private fun XLintNullabilityConfig.toBackendConfig(): NullabilityBackendConfig {
