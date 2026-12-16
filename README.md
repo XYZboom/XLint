@@ -174,6 +174,30 @@ Key options:
 | `-sl, --severity-level` | Minimum severity to report |
 | `-cl, --confidence-level` | Minimum confidence to report |
 | `--enable-xlint` | Use the new XLint pipeline (experimental) |
+| `-nb, --nullability-backend` | Nullability backend id (`default`, `source`, `jar-infer`), optionally scoped as `jar=<id>` or `source=<id>` |
+| `--nullability-backend-option` | Backend-specific `key=value` option, optionally scoped as `jar:key=value` or `source:key=value` |
+
+### JarInfer backend
+
+`jar-infer` is an optional backend for Java/JVM bytecode in JAR/AAR classpath entries. It requires an
+external [NullAway JarInfer](https://github.com/uber/NullAway/tree/master/jar-infer) CLI installation
+(`jar-infer-cli`); XLint invokes it as a separate process and does not require the analyzed project to be
+buildable.
+
+```bash
+xlint --enable-xlint -nb jar=jar-infer \
+  --nullability-backend-option jar:executable=/path/to/jar-infer-cli.jar \
+  --nullability-backend-option jar:cacheDir=/path/to/cache \
+  -ecp /path/to/library.jar kotlin /path/to/sources /path/to/output
+```
+
+Input JAR/AAR files are discovered automatically from the existing classpath (`-ecp/--class-path` or the
+future Gradle plugin classpath); do not specify an input JAR option. Supported backend options are
+`executable` (JarInfer CLI JAR or executable), `java` (Java executable for a CLI JAR), `cacheDir` (processed
+archive cache, default `${java.io.tmpdir}/xlint-jar-infer`), and `package` (optional JarInfer package filter).
+Scope options with `jar:` when selecting the backend with `jar=jar-infer`; use them unscoped when selecting
+`jar-infer` as the global backend. When JarInfer is unavailable or cannot infer a declaration, XLint keeps
+returning `UNKNOWN` and preserves the existing platform-type behavior.
 
 ## Extending XLint
 

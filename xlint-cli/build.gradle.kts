@@ -33,6 +33,7 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.10.1")
     testImplementation(project(":xlint-issues"))
     testImplementation(project(":xlint-processor"))
+    testImplementation("org.ow2.asm:asm:9.7")
 
     testGeneratorClasspath(project(":xlint-test-generator"))
 }

@@ -112,7 +112,11 @@ class NullabilityBackendRegistry(
          */
         @JvmStatic
         fun default(): NullabilityBackendRegistry {
-            val providers = listOf(DefaultNullabilityBackendProvider, SourceNullabilityBackendProvider) +
+            val providers = listOf(
+                DefaultNullabilityBackendProvider,
+                SourceNullabilityBackendProvider,
+                JarInferNullabilityBackendProvider,
+            ) +
                 ServiceLoader.load(NullabilityBackendProvider::class.java).toList()
             return NullabilityBackendRegistry(providers)
         }

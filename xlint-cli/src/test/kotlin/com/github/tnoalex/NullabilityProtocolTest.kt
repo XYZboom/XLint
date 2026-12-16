@@ -74,14 +74,14 @@ class NullabilityProtocolTest {
     fun parsesScopedNullabilityBackendConfiguration() {
         val config = parseNullabilityBackendConfig(
             backendValues = listOf("default", "jar=jar-infer", "source=source"),
-            optionValues = listOf("jar:jar-infer.output=/tmp/jar-infer-out", "timeout=30"),
+            optionValues = listOf("jar:jar-infer.cacheDir=/tmp/jar-infer-cache", "timeout=30"),
         )
 
         assertEquals("default", config.defaultBackend.id)
         assertEquals(mapOf("timeout" to "30"), config.defaultBackend.options)
         assertEquals("jar-infer", config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.JAR]?.id)
         assertEquals(
-            mapOf("jar-infer.output" to "/tmp/jar-infer-out"),
+            mapOf("jar-infer.cacheDir" to "/tmp/jar-infer-cache"),
             config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.JAR]?.options
         )
         assertEquals("source", config.scopedBackends[io.github.xyzboom.xlint.analysis.JavaNullabilityScope.SOURCE]?.id)
@@ -101,6 +101,7 @@ class NullabilityProtocolTest {
         val registry = NullabilityBackendRegistry.default()
 
         assertTrue("default" in registry.availableIds())
+        assertTrue("jar-infer" in registry.availableIds())
         val backend = registry.create("default")
         assertEquals(JavaNullability.UNKNOWN, backend.query(method, Element.Return))
 
