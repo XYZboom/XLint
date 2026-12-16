@@ -20,6 +20,21 @@ enum class JavaNullability(val wireValue: String) {
 }
 
 /**
+ * Origin of a Java declaration. Backends can be selected independently for
+ * source declarations and binary JAR/class-file declarations.
+ */
+enum class JavaNullabilityScope(val cliValue: String) {
+    SOURCE("source"),
+    JAR("jar");
+
+    companion object {
+        fun fromCliValue(value: String): JavaNullabilityScope? {
+            return entries.firstOrNull { it.cliValue == value.lowercase() }
+        }
+    }
+}
+
+/**
  * Identifies a declaration that can be queried through the analysis protocol.
  */
 sealed interface Subject {

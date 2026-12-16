@@ -15,6 +15,10 @@ class JavaNullabilityModel private constructor(
 
     fun isEmpty(): Boolean = values.isEmpty()
 
+    fun facts(): List<NullabilityFact> = values.map { (key, value) ->
+        NullabilityFact(subject = key.first, element = key.second, value = value)
+    }
+
     companion object {
         val EMPTY = JavaNullabilityModel(emptyMap())
 

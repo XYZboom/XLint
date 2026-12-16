@@ -31,6 +31,50 @@ object DefaultNullabilityBackendProvider : NullabilityBackendProvider {
     }
 }
 
+data class NullabilityBackendSpec(
+    val id: String = "default",
+    val options: Map<String, String> = emptyMap(),
+)
+
+data class NullabilityBackendConfig(
+    val defaultBackend: NullabilityBackendSpec = NullabilityBackendSpec(),
+    val scopedBackends: Map<JavaNullabilityScope, NullabilityBackendSpec> = emptyMap(),
+)
+
+/**
+ * Routes a scoped query to the backend configured for the declaration's
+ * origin. A scope without an explicit backend falls back to the global
+ * default backend. The global backend is not consulted after a scope-specific
+ * backend has been selected.
+ */
+class ScopedNullabilityBackend(
+    private val defaultBackend: NullabilityBackend,
+    private val scopedBackends: Map<JavaNullabilityScope, NullabilityBackend> = emptyMap(),
+) : NullabilityBackend {
+    override fun snapshot(): JavaNullabilityModel {
+        val models = listOf(defaultBackend) + scopedBackends.values
+        val facts = LinkedHashMap<Pair<Subject, Element>, NullabilityFact>()
+        for (backend in models) {
+            for (fact in backend.snapshot().facts()) {
+                facts[fact.subject to fact.element] = fact
+            }
+        }
+        return JavaNullabilityModel.fromSnapshot(NullabilitySnapshot(facts = facts.values.toList()))
+    }
+
+    override fun query(subject: Subject, element: Element): JavaNullability {
+        return defaultBackend.query(subject, element)
+    }
+
+    override fun query(
+        subject: Subject,
+        element: Element,
+        scope: JavaNullabilityScope,
+    ): JavaNullability {
+        return (scopedBackends[scope] ?: defaultBackend).query(subject, element, scope)
+    }
+}
+
 class NullabilityBackendRegistry(
     providers: Iterable<NullabilityBackendProvider>,
 ) {
@@ -46,6 +90,17 @@ class NullabilityBackendRegistry(
             "Unknown nullability backend '$id'. Available: ${providers.keys.sorted().joinToString()}"
         )
         return provider.create(options, environment)
+    }
+
+    fun create(
+        config: NullabilityBackendConfig,
+        environment: ICompilerEnvContext? = null,
+    ): NullabilityBackend {
+        val defaultBackend = create(config.defaultBackend.id, config.defaultBackend.options, environment)
+        val scopedBackends = config.scopedBackends.mapValues { (_, spec) ->
+            create(spec.id, spec.options, environment)
+        }
+        return ScopedNullabilityBackend(defaultBackend, scopedBackends)
     }
 
     fun availableIds(): Set<String> = providers.keys

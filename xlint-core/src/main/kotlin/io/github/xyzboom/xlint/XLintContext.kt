@@ -7,6 +7,7 @@ import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.JavaNullabilityModel
+import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
 import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.analysis.Subject
@@ -31,6 +32,14 @@ class XLintContext(
 
     fun queryNullability(subject: Subject, element: Element): JavaNullability {
         return nullabilityBackend.query(subject, element)
+    }
+
+    fun queryNullability(
+        subject: Subject,
+        element: Element,
+        scope: JavaNullabilityScope,
+    ): JavaNullability {
+        return nullabilityBackend.query(subject, element, scope)
     }
 
     override fun reportIssue(issue: Issue) {

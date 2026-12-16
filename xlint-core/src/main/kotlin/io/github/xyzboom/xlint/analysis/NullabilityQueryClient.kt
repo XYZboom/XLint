@@ -10,6 +10,12 @@ package io.github.xyzboom.xlint.analysis
 interface NullabilityBackend {
     fun snapshot(): JavaNullabilityModel
     fun query(subject: Subject, element: Element): JavaNullability
+
+    fun query(
+        subject: Subject,
+        element: Element,
+        scope: JavaNullabilityScope,
+    ): JavaNullability = query(subject, element)
 }
 
 class NullabilityQueryClient(

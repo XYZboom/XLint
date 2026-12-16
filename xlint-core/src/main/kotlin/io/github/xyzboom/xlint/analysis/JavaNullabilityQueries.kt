@@ -1,5 +1,7 @@
 package io.github.xyzboom.xlint.analysis
 
+import com.intellij.psi.PsiCompiledElement
+import com.intellij.psi.PsiCompiledFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
@@ -12,6 +14,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.psi.KtExpression
@@ -27,11 +30,11 @@ import org.jetbrains.kotlin.psi.KtExpression
 fun XLintContext.nullabilityOf(psiElement: PsiElement?): JavaNullability {
     return when (psiElement) {
         is PsiMethod -> psiElement.toJavaMethodSubject()
-            ?.let { queryNullability(it, Element.Return) }
+            ?.let { queryNullability(it, Element.Return, psiElement.nullabilityScope()) }
             ?: JavaNullability.UNKNOWN
 
         is PsiField -> psiElement.toJavaFieldSubject()
-            ?.let { queryNullability(it, Element.Field) }
+            ?.let { queryNullability(it, Element.Field, psiElement.nullabilityScope()) }
             ?: JavaNullability.UNKNOWN
 
         is PsiParameter -> {
@@ -40,7 +43,7 @@ fun XLintContext.nullabilityOf(psiElement: PsiElement?): JavaNullability {
             val index = method.parameterList.parameters.indexOf(psiElement)
             if (index < 0) return JavaNullability.UNKNOWN
             method.toJavaMethodSubject()
-                ?.let { queryNullability(it, Element.Parameter(index)) }
+                ?.let { queryNullability(it, Element.Parameter(index), method.nullabilityScope()) }
                 ?: JavaNullability.UNKNOWN
         }
 
@@ -51,11 +54,11 @@ fun XLintContext.nullabilityOf(psiElement: PsiElement?): JavaNullability {
 fun XLintContext.nullabilityOf(symbol: KaVariableSymbol): JavaNullability {
     return when (symbol) {
         is KaSyntheticJavaPropertySymbol -> symbol.toJavaGetterSubject()
-            ?.let { queryNullability(it, Element.Return) }
+            ?.let { queryNullability(it, Element.Return, symbol.javaGetterSymbol.nullabilityScope()) }
             ?: JavaNullability.UNKNOWN
 
         is KaJavaFieldSymbol -> symbol.toJavaFieldSubject()
-            ?.let { queryNullability(it, Element.Field) }
+            ?.let { queryNullability(it, Element.Field, symbol.nullabilityScope()) }
             ?: JavaNullability.UNKNOWN
 
         else -> JavaNullability.UNKNOWN
@@ -64,7 +67,7 @@ fun XLintContext.nullabilityOf(symbol: KaVariableSymbol): JavaNullability {
 
 fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): JavaNullability {
     return symbol.toJavaMethodSubject()
-        ?.let { queryNullability(it, element) }
+        ?.let { queryNullability(it, element, symbol.nullabilityScope()) }
         ?: JavaNullability.UNKNOWN
 }
 
@@ -79,5 +82,24 @@ fun KaSession.nullabilityOf(context: XLintContext, expression: KtExpression): Ja
         is KaFunctionCall<*> -> context.nullabilityOf(call.symbol, Element.Return)
         is KaVariableAccessCall -> context.nullabilityOf(call.symbol)
         else -> JavaNullability.UNKNOWN
+    }
+}
+
+private fun PsiElement.nullabilityScope(): JavaNullabilityScope {
+    if (this is PsiCompiledElement || containingFile is PsiCompiledFile) {
+        return JavaNullabilityScope.JAR
+    }
+    val file = containingFile
+    if (file != null && file.virtualFile?.isInLocalFileSystem == false) {
+        return JavaNullabilityScope.JAR
+    }
+    return JavaNullabilityScope.SOURCE
+}
+
+private fun KaCallableSymbol.nullabilityScope(): JavaNullabilityScope {
+    return if (origin == KaSymbolOrigin.JAVA_LIBRARY) {
+        JavaNullabilityScope.JAR
+    } else {
+        JavaNullabilityScope.SOURCE
     }
 }
