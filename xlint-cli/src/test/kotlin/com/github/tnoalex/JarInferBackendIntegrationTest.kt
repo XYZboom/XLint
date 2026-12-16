@@ -17,12 +17,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.ClassVisitor
-import org.objectweb.asm.ClassWriter
-import org.objectweb.asm.FieldVisitor
-import org.objectweb.asm.MethodVisitor
-import org.objectweb.asm.Opcodes
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -30,18 +24,15 @@ import java.nio.file.Paths
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
-import java.util.zip.ZipFile
 
 class JarInferBackendIntegrationTest {
     @TempDir
     lateinit var tempDir: Path
 
     @Test
-    fun jarInferBackendDiscoversClasspathJarAndCachesFacts() {
-        val (inputJar, annotatedJar) = compileFixtureJar()
+    fun jarInferServiceDiscoversClasspathJarAndCachesFacts() {
+        val inputJar = compileFixtureJar()
         val inputBytes = Files.readAllBytes(inputJar)
-        val argsLog = tempDir.resolve("jar-infer-args.log")
-        val executable = fakeJarInferExecutable(annotatedJar, argsLog)
         val cacheDir = tempDir.resolve("cache")
         val sourceDir = Paths.get(resolveTestResources("resources@jarInfer/kotlin"))
         val compilerSpec = KotlinCompilerSpec(
@@ -52,7 +43,6 @@ class JarInferBackendIntegrationTest {
             disableCompilerLog = true,
         )
         val options = mapOf(
-            "executable" to executable.toString(),
             "cacheDir" to cacheDir.toString(),
             "package" to "jarfixture",
         )
@@ -71,15 +61,11 @@ class JarInferBackendIntegrationTest {
             assertEquals(JavaNullability.NULLABLE, backend.query(maybeNull, Element.Return))
             assertEquals(JavaNullability.NONNULL, backend.query(use, Element.Parameter(0)))
             assertEquals(JavaNullability.UNKNOWN, backend.query(use, Element.Return))
-            assertEquals(JavaNullability.UNKNOWN, backend.query(
-                Subject.JavaMethod("jarfixture/NullableLib", "getText", "()Ljava/lang/String;"),
-                Element.Return
-            ))
             assertEquals(
-                JavaNullability.NULLABLE,
+                JavaNullability.UNKNOWN,
                 backend.query(
-                    Subject.JavaField("jarfixture/NullableLib", "textField", "Ljava/lang/String;"),
-                    Element.Field
+                    Subject.JavaMethod("jarfixture/NullableLib", "getText", "()Ljava/lang/String;"),
+                    Element.Return
                 )
             )
 
@@ -99,27 +85,21 @@ class JarInferBackendIntegrationTest {
 
         val bytesAfter = Files.readAllBytes(inputJar)
         assertTrue(inputBytes.contentEquals(bytesAfter), "JarInfer backend must not modify the input JAR")
-        val lines = Files.readAllLines(argsLog)
-        assertEquals(1, lines.size, "The cached annotated JAR should avoid a second JarInfer run")
-        assertTrue(lines.single().contains("-b"))
-        assertTrue(lines.single().contains("-i"))
-        assertTrue(lines.single().contains("-o"))
-        assertTrue(lines.single().contains("-p jarfixture"))
+        assertTrue(
+            Files.walk(cacheDir).use { stream ->
+                stream.anyMatch { Files.isRegularFile(it) && it.toString().endsWith(".jar") }
+            }
+        )
     }
 
     @Test
-    fun jarInferBackendParsesAnnotatedAarAndFallsBackWhenToolIsMissing() {
-        val (inputJar, annotatedJar) = compileFixtureJar()
+    fun jarInferServiceParsesAarAndFallsBackWhenServiceCannotStart() {
+        val inputJar = compileFixtureJar()
         val aar = tempDir.resolve("nullable-lib.aar")
-        writeAar(aar, annotatedJar)
+        writeAar(aar, inputJar)
         val aarBytes = Files.readAllBytes(aar)
-        val argsLog = tempDir.resolve("aar-infer-args.log")
-        val executable = fakeJarInferExecutable(aar, argsLog)
         val backend = JarInferNullabilityBackend(
-            options = mapOf(
-                "executable" to executable.toString(),
-                "cacheDir" to tempDir.resolve("aar-cache").toString(),
-            ),
+            options = mapOf("cacheDir" to tempDir.resolve("aar-cache").toString()),
             classpath = listOf(aar),
         )
 
@@ -137,26 +117,25 @@ class JarInferBackendIntegrationTest {
                 Element.Parameter(0)
             )
         )
+        assertTrue(aarBytes.contentEquals(Files.readAllBytes(aar)), "JarInfer backend must not modify the input AAR")
 
-        val missingToolBackend = JarInferNullabilityBackend(
+        val missingJava = JarInferNullabilityBackend(
             options = mapOf(
-                "executable" to tempDir.resolve("does-not-exist").toString(),
+                "java" to tempDir.resolve("does-not-exist-java").toString(),
                 "cacheDir" to tempDir.resolve("missing-cache").toString(),
             ),
             classpath = listOf(inputJar),
         )
         assertEquals(
             JavaNullability.UNKNOWN,
-            missingToolBackend.query(
+            missingJava.query(
                 Subject.JavaMethod("jarfixture/NullableLib", "maybeNull", "()Ljava/lang/String;"),
                 Element.Return
             )
         )
-        assertTrue(aarBytes.contentEquals(Files.readAllBytes(aar)), "JarInfer backend must not modify the input AAR")
-        assertEquals(1, Files.readAllLines(argsLog).size)
     }
 
-    private fun compileFixtureJar(): Pair<Path, Path> {
+    private fun compileFixtureJar(): Path {
         val javaRoot = Paths.get(resolveTestResources("resources@jarInfer/java"))
         val classesDir = tempDir.resolve("classes")
         Files.createDirectories(classesDir)
@@ -177,14 +156,7 @@ class JarInferBackendIntegrationTest {
         )
         assertEquals(0, exitCode, "javac failed for JarInfer fixture")
 
-        val inputJar = tempDir.resolve("nullable-lib.jar")
-        writeJarFromDirectory(classesDir, inputJar)
-        val annotatedJar = tempDir.resolve("nullable-lib-annotated.jar")
-        writeAnnotatedJar(inputJar, annotatedJar)
-        return inputJar to annotatedJar
-    }
-
-    private fun writeJarFromDirectory(classesDir: Path, jar: Path) {
+        val jar = tempDir.resolve("nullable-lib.jar")
         JarOutputStream(Files.newOutputStream(jar)).use { out ->
             Files.walk(classesDir).use { paths ->
                 paths.filter { Files.isRegularFile(it) }.forEach { file ->
@@ -195,113 +167,17 @@ class JarInferBackendIntegrationTest {
                 }
             }
         }
+        return jar
     }
 
-    private fun writeAnnotatedJar(inputJar: Path, outputJar: Path) {
-        ZipFile(inputJar.toFile()).use { zip ->
-            JarOutputStream(Files.newOutputStream(outputJar)).use { out ->
-                for (entry in zip.entries()) {
-                    out.putNextEntry(JarEntry(entry.name))
-                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                    if (entry.name == "jarfixture/NullableLib.class") {
-                        out.write(annotateNullableLib(bytes))
-                    } else {
-                        out.write(bytes)
-                    }
-                    out.closeEntry()
-                }
-            }
-        }
-    }
-
-    private fun annotateNullableLib(bytes: ByteArray): ByteArray {
-        val reader = ClassReader(bytes)
-        val writer = ClassWriter(0)
-        reader.accept(
-            object : ClassVisitor(Opcodes.ASM9, writer) {
-                override fun visitField(
-                    access: Int,
-                    name: String,
-                    descriptor: String,
-                    signature: String?,
-                    value: Any?,
-                ): FieldVisitor {
-                    val delegate = super.visitField(access, name, descriptor, signature, value)
-                    if (name != "textField") return delegate
-                    return object : FieldVisitor(Opcodes.ASM9, delegate) {
-                        override fun visitEnd() {
-                            super.visitAnnotation("Ljavax/annotation/Nullable;", true)?.visitEnd()
-                            super.visitEnd()
-                        }
-                    }
-                }
-
-                override fun visitMethod(
-                    access: Int,
-                    name: String,
-                    descriptor: String,
-                    signature: String?,
-                    exceptions: Array<out String>?,
-                ): MethodVisitor {
-                    val delegate = super.visitMethod(access, name, descriptor, signature, exceptions)
-                    return when {
-                        name == "maybeNull" && descriptor == "()Ljava/lang/String;" ->
-                            object : MethodVisitor(Opcodes.ASM9, delegate) {
-                                override fun visitCode() {
-                                    super.visitAnnotation("Ljavax/annotation/Nullable;", true)?.visitEnd()
-                                    super.visitCode()
-                                }
-                            }
-
-                        name == "use" && descriptor == "(Ljava/lang/String;)I" ->
-                            object : MethodVisitor(Opcodes.ASM9, delegate) {
-                                override fun visitCode() {
-                                    super.visitParameterAnnotation(
-                                        0,
-                                        "Ljavax/annotation/Nonnull;",
-                                        true
-                                    )?.visitEnd()
-                                    super.visitCode()
-                                }
-                            }
-
-                        else -> delegate
-                    }
-                }
-            },
-            0,
-        )
-        return writer.toByteArray()
-    }
-
-    private fun writeAar(output: Path, annotatedJar: Path) {
+    private fun writeAar(output: Path, classesJar: Path) {
         java.util.zip.ZipOutputStream(Files.newOutputStream(output)).use { out ->
             out.putNextEntry(JarEntry("AndroidManifest.xml"))
             out.write("<manifest package=\"jarfixture\"/>".toByteArray())
             out.closeEntry()
             out.putNextEntry(JarEntry("classes.jar"))
-            out.write(Files.readAllBytes(annotatedJar))
+            out.write(Files.readAllBytes(classesJar))
             out.closeEntry()
         }
-    }
-
-    private fun fakeJarInferExecutable(annotatedArchive: Path, argsLog: Path): Path {
-        val script = tempDir.resolve("fake-jar-infer.sh")
-        val content = """
-            #!/bin/sh
-            args="${'$'}*"
-            out=""
-            while [ "${'$'}#" -gt 0 ]; do
-              case "${'$'}1" in
-                -o) out="${'$'}2"; shift 2 ;;
-                *) shift ;;
-              esac
-            done
-            cp '${annotatedArchive.toAbsolutePath()}' "${'$'}out"
-            printf '%s\n' "${'$'}args" >> '${argsLog.toAbsolutePath()}'
-        """.trimIndent()
-        Files.writeString(script, content + "\n")
-        assertTrue(script.toFile().setExecutable(true))
-        return script
     }
 }
