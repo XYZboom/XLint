@@ -4,6 +4,8 @@ import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.pom.PomModel
+import com.intellij.pom.tree.TreeAspect
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
@@ -24,8 +26,10 @@ import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtFile
 import java.nio.file.Path
 
-class StandaloneCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
-    AutoCloseable, ICompilerEnvContext {
+class StandaloneCompilerEnvironmentContext(
+    compilerSpec: KotlinCompilerSpec,
+    private val additionalSourceRoots: List<Path> = emptyList(),
+) : AutoCloseable, ICompilerEnvContext {
     private val disposable: Disposable = Disposer.newDisposable()
 
     override val classpath: List<Path> = compilerSpec.classpath
@@ -54,6 +58,9 @@ class StandaloneCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
     init {
         session = buildStandaloneAnalysisAPISession(disposable) {
             this@StandaloneCompilerEnvironmentContext.project = project
+            // Required for autocorrect/PSI mutation support during Java PSI resolution.
+            registerProjectService(TreeAspect::class.java)
+            registerProjectService(PomModel::class.java, MyPomModel(project))
 
             buildKtModuleProvider {
                 val jvmTarget = JvmTarget.fromString(compilerSpec.jvmTarget) ?: JvmTarget.DEFAULT
@@ -102,6 +109,7 @@ class StandaloneCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
                         moduleName = "source"
                         platform = targetPlatform
                         addSourceRoot(compilerSpec.srcPath)
+                        additionalSourceRoots.forEach { addSourceRoot(it) }
                         addRegularDependency(jdk)
                         addRegularDependency(dependencies)
                         stdlib?.let { addRegularDependency(it) }

@@ -8,6 +8,8 @@ package com.github.tnoalex.runner
  * involved.
  */
 data class XLintRunConfig(
+    val sourcePaths: List<String> = emptyList(),
+    val sourcePathPrefix: String? = null,
     val majorLang: String = "kotlin",
     val withLang: String? = null,
     val sourcePath: String = "",

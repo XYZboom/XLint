@@ -56,8 +56,10 @@ object XLintRunner {
     fun run(config: XLintRunConfig) {
         val consoleOut = System.out
         StdOutErrWrapper.init()
+        val roots = (config.sourcePaths.ifEmpty { listOf(config.sourcePath) }).map { Path.of(it) }
+        val primaryRoot = roots.first()
         val compilerSpec = KotlinCompilerSpec(
-            srcPath = Path.of(config.sourcePath),
+            srcPath = primaryRoot,
             classpath = config.classpath.map { Path.of(it) },
             jdkHome = config.jdkHome?.let { Path.of(it) }
                 ?: Path.of(System.getProperty("java.home")),
@@ -69,7 +71,8 @@ object XLintRunner {
             disableCompilerLog = true,
         )
         val formatterSpec = FormatterSpec(
-            srcPathPrefix = compilerSpec.srcPath.toFile().canonicalPath,
+            srcPathPrefix = config.sourcePathPrefix?.let { Path.of(it).toFile().canonicalPath }
+                ?: primaryRoot.toFile().canonicalPath,
             resultOutPath = Path.of(config.resultOutPath),
             resultOutPrefix = config.resultOutPrefix,
             resultFormat = parseEnum<FormatterTypeEnum>(config.resultFormats.firstOrNull() ?: "JSON"),
@@ -86,7 +89,7 @@ object XLintRunner {
             debugSpec = DebugSpec(),
         )
 
-        val compiler = StandaloneCompilerEnvironmentContext(compilerSpec)
+        val compiler = StandaloneCompilerEnvironmentContext(compilerSpec, roots.drop(1))
         // Some legacy processors still resolve beans through ApplicationContext.
         initLegacyApplication(analyzerSpec)
         val backendConfig = config.nullability.toBackendConfig()
