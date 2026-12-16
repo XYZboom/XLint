@@ -9,7 +9,7 @@ dependencies {
     api("ch.qos.logback:logback-classic:1.4.14")
     implementation("org.mvel:mvel2:2.5.0.Final")
     implementation("org.reflections:reflections:0.10.2")
-    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("org.eclipse.lsp4j:org.eclipse.lsp4j:0.23.1")
     api("org.jetbrains.kotlin:kotlin-analysis-api:2.5.0")
 }
 

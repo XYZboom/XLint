@@ -180,12 +180,14 @@ Key options:
 ### JarInfer backend
 
 `jar-infer` is an optional backend for Java/JVM bytecode in JAR/AAR classpath entries. XLint starts
-its own long-lived query-service JVM (`xlint-jar-infer-service`), which embeds
+its own query-service JVM (`xlint-jar-infer-service`), which embeds
 [NullAway JarInfer](https://github.com/uber/NullAway/tree/master/jar-infer) (`jar-infer-lib`, WALA),
 analyzes the requested archives in-process, parses the annotated output archives, and returns nullability
-facts. XLint itself only orchestrates requests and consumes the returned facts. One service process handles
-multiple classpath JAR/AAR analyses, so XLint does not repeatedly restart a JVM/WALA process for every JAR.
-The analyzed project itself does not need to be buildable.
+facts. Communication follows the XLint Analysis Protocol (XAP: JSON-RPC 2.0 with LSP-style
+`Content-Length` framing) and is implemented with LSP4J. XLint itself only orchestrates the XAP session
+and consumes the returned facts. One service process handles multiple classpath JAR/AAR analyses, so
+XLint does not repeatedly restart a JVM/WALA process for every JAR. The analyzed project itself does not
+need to be buildable.
 
 ```bash
 xlint --enable-xlint -nb jar=jar-infer \

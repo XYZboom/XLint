@@ -1,33 +1,29 @@
 package io.github.xyzboom.xlint.analysis
 
-import com.google.gson.Gson
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
+import org.eclipse.lsp4j.jsonrpc.Launcher
 import org.slf4j.LoggerFactory
-import java.io.BufferedReader
-import java.io.BufferedWriter
 import java.io.File
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 
 /**
  * Optional nullability backend backed by NullAway JarInfer.
  *
- * XLint launches its own long-lived query-service JVM
- * (`xlint-jar-infer-service`). That process loads `jar-infer-lib` in-process,
- * analyzes requested JAR/AAR archives with WALA, parses the annotated output
- * archive, and returns nullability facts over JSON lines. The service is
- * started once per backend and handles multiple archives, so XLint does not pay
- * JVM/WALA startup costs for every JAR.
+ * XLint launches its own query-service JVM (`xlint-jar-infer-service`) and
+ * communicates with it using XLint Analysis Protocol (XAP): JSON-RPC 2.0 over
+ * LSP-style Content-Length framing, implemented with LSP4J. The service
+ * processes all classpath JAR/AAR archives using `jar-infer-lib` and parses the
+ * annotated output inside the service process. XLint only orchestrates the XAP
+ * session and maps returned facts into [NullabilityBackend].
  *
- * XLint only orchestrates requests and maps returned facts into
- * [NullabilityBackend]. Input archives are never modified. Failures leave
- * declarations [JavaNullability.UNKNOWN] so rules keep their existing
- * platform-type behavior.
+ * Input archives are never modified. Failures leave declarations
+ * [JavaNullability.UNKNOWN] so rules keep their existing platform-type
+ * behavior.
  */
 class JarInferNullabilityBackend(
     private val options: Map<String, String> = emptyMap(),
@@ -38,12 +34,8 @@ class JarInferNullabilityBackend(
     private val cacheDir: Path = options["cacheDir"]?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
         ?: Path.of(System.getProperty("java.io.tmpdir"), "xlint-jar-infer")
     private val packageFilter: String = options["package"]?.trim().orEmpty()
-
-    private val serviceClient = JarInferQueryServiceClient(
-        javaExecutable = options["java"]?.takeIf { it.isNotBlank() },
-        serviceClasspath = options["serviceClasspath"]?.takeIf { it.isNotBlank() },
-        logger = logger,
-    )
+    private val javaExecutable: String? = options["java"]?.takeIf { it.isNotBlank() }
+    private val serviceClasspath: String? = options["serviceClasspath"]?.takeIf { it.isNotBlank() }
 
     private val archives: List<Path> = classpath
         .map { it.toAbsolutePath().normalize() }
@@ -51,13 +43,16 @@ class JarInferNullabilityBackend(
         .distinct()
 
     private val model: JavaNullabilityModel by lazy {
-        val facts = ArrayList<NullabilityFact>()
-        for (archive in archives) {
-            try {
-                process(archive)?.let(facts::addAll)
-            } catch (e: Exception) {
-                logger.warn("JarInfer failed for {}: {}", archive, e.message)
-            }
+        val facts = if (archives.isEmpty()) {
+            emptyList()
+        } else {
+            JarInferQueryServiceClient(
+                javaExecutable = javaExecutable,
+                serviceClasspath = serviceClasspath,
+                cacheDir = cacheDir,
+                packageFilter = packageFilter,
+                logger = logger,
+            ).snapshot(archives) ?: emptyList()
         }
         JavaNullabilityModel.fromSnapshot(NullabilitySnapshot(facts = facts))
     }
@@ -67,178 +62,98 @@ class JarInferNullabilityBackend(
     override fun query(subject: Subject, element: Element): JavaNullability {
         return model.lookup(subject, element)
     }
-
-    private fun process(input: Path): List<NullabilityFact>? {
-        val output = cacheOutput(input)
-        Files.createDirectories(output.parent)
-        return serviceClient.analyze(input, output, packageFilter)
-    }
-
-    private fun cacheOutput(input: Path): Path {
-        val key = cacheKey(input)
-        val extension = if (input.fileName.toString().endsWith(".aar", ignoreCase = true)) "aar" else "jar"
-        val baseName = input.fileName.toString().substringBeforeLast('.')
-        return cacheDir.resolve(key).resolve("$baseName.$extension")
-    }
-
-    private fun cacheKey(input: Path): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val parts = listOf(
-            CACHE_FORMAT_VERSION,
-            input.toAbsolutePath().normalize().toString(),
-            Files.size(input).toString(),
-            Files.getLastModifiedTime(input).toMillis().toString(),
-            packageFilter,
-        )
-        for (part in parts) {
-            digest.update(part.toByteArray())
-            digest.update(0)
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    companion object {
-        private const val CACHE_FORMAT_VERSION = "xlint-jar-infer-service:1.0"
-    }
 }
 
 /**
- * Client for the persistent JarInfer helper process.
+ * XAP client for the persistent JarInfer helper process.
  *
- * Requests are newline-delimited JSON objects; the service replies with one
- * JSON line per request containing the nullability facts parsed inside the
- * service process. Keeping the process alive lets multiple classpath archives
- * reuse the same WALA/JarInfer environment.
+ * LSP4J handles Content-Length framing, JSON-RPC envelopes, lifecycle
+ * serialization and message dispatch. One service process handles all
+ * classpath archives during one snapshot request.
  */
 internal class JarInferQueryServiceClient(
     private val javaExecutable: String?,
     private val serviceClasspath: String?,
+    private val cacheDir: Path,
+    private val packageFilter: String,
     private val logger: org.slf4j.Logger,
 ) {
-    private val gson = Gson()
-    private var process: Process? = null
-    private var writer: BufferedWriter? = null
-    private var reader: BufferedReader? = null
-    private var shutdownHookRegistered = false
-
-    fun analyze(input: Path, output: Path, packageName: String): List<NullabilityFact>? {
-        if (!ensureStarted()) return null
-        val request = mapOf(
-            "input" to input.toAbsolutePath().normalize().toString(),
-            "output" to output.toAbsolutePath().normalize().toString(),
-            "package" to packageName,
-        )
+    fun snapshot(archives: List<Path>): List<NullabilityFact>? {
+        if (archives.isEmpty()) return emptyList()
+        val process = startServiceProcess() ?: return null
+        val executor = Executors.newCachedThreadPool(daemonThreadFactory())
+        val launcher = Launcher.Builder<XapServer>()
+            .setLocalService(object : XapClient {})
+            .setRemoteInterface(XapServer::class.java)
+            .setInput(process.inputStream)
+            .setOutput(process.outputStream)
+            .setExecutorService(executor)
+            .create()
+        val server = launcher.remoteProxy
+        val listening = launcher.startListening()
         return try {
-            val processWriter = writer ?: return null
-            processWriter.write(gson.toJson(request))
-            processWriter.newLine()
-            processWriter.flush()
-            val line = reader?.readLine()
-            if (line == null) {
-                logger.warn("JarInfer query service terminated before replying for {}", input)
-                stop()
+            val initializeResult = server.initialize(
+                XapInitializeParams(
+                    protocolVersion = XAP_PROTOCOL_VERSION,
+                    capabilities = mapOf(
+                        "analysis" to mapOf("properties" to listOf(NULLABILITY_PROPERTY))
+                    ),
+                    initializationOptions = XapInitializationOptions(
+                        language = "java",
+                        sourceRoots = emptyList(),
+                        classpath = archives.map { it.toUri().toString() },
+                    ),
+                )
+            ).get(30, TimeUnit.SECONDS)
+            val provider = initializeResult.capabilities.analysisProvider
+            if (NULLABILITY_PROPERTY !in provider.properties || !provider.supportsSnapshot) {
+                logger.warn("JarInfer query service does not advertise nullability snapshot support")
                 return null
             }
-            val response = JsonParser.parseString(line).asJsonObject
-            val ok = response.get("ok")?.asBoolean == true
-            if (!ok) {
-                val error = response.get("error")?.takeUnless { it.isJsonNull }?.asString ?: "unknown error"
-                logger.warn("JarInfer failed for {}: {}", input, error)
-                return null
-            }
-            parseFacts(response)
+            server.initialized()
+            val snapshot = server.snapshot(
+                XapSnapshotParams(properties = listOf(NULLABILITY_PROPERTY))
+            ).get(5, TimeUnit.MINUTES)
+            snapshot.facts.mapNotNull { it.toNullabilityFact() }
         } catch (e: Exception) {
-            logger.warn("JarInfer query service failed for {}: {}", input, e.message)
-            stop()
+            logger.warn("JarInfer XAP query failed: {}", e.message)
             null
+        } finally {
+            runCatching { server.shutdown().get(10, TimeUnit.SECONDS) }
+            runCatching { server.exit() }
+            runCatching { process.outputStream.close() }
+            runCatching { process.inputStream.close() }
+            process.destroy()
+            runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+            if (process.isAlive) process.destroyForcibly()
+            executor.shutdownNow()
+            listening.cancel(true)
         }
     }
 
-    private fun parseFacts(response: JsonObject): List<NullabilityFact> {
-        val facts = response.getAsJsonArray("facts") ?: return emptyList()
-        return facts.mapNotNull { element ->
-            val obj = element.asJsonObject
-            val kind = obj.get("element")?.asString ?: return@mapNotNull null
-            val owner = obj.get("owner")?.asString ?: return@mapNotNull null
-            val name = obj.get("name")?.asString ?: return@mapNotNull null
-            val descriptor = obj.get("descriptor")?.asString ?: return@mapNotNull null
-            val value = when (obj.get("value")?.asString) {
-                "nullable" -> JavaNullability.NULLABLE
-                "nonNull" -> JavaNullability.NONNULL
-                else -> return@mapNotNull null
-            }
-            when (kind) {
-                "return" -> NullabilityFact(
-                    Subject.JavaMethod(owner, name, descriptor),
-                    Element.Return,
-                    value = value,
-                )
-
-                "parameter" -> {
-                    val index = obj.get("index")?.takeUnless { it.isJsonNull }?.asInt
-                        ?: return@mapNotNull null
-                    NullabilityFact(
-                        Subject.JavaMethod(owner, name, descriptor),
-                        Element.Parameter(index),
-                        value = value,
-                    )
-                }
-
-                "field" -> NullabilityFact(
-                    Subject.JavaField(owner, name, descriptor),
-                    Element.Field,
-                    value = value,
-                )
-
-                else -> null
-            }
-        }
-    }
-
-    private fun ensureStarted(): Boolean {
-        if (process?.isAlive == true && writer != null && reader != null) return true
-        stop()
+    private fun startServiceProcess(): Process? {
         val classpath = serviceClasspath ?: defaultServiceClasspath()
         if (classpath.isBlank()) {
             logger.warn("JarInfer query service classpath is empty")
-            return false
+            return null
         }
-        val command = listOf(
+        val command = mutableListOf(
             javaExecutable ?: defaultJavaExecutable(),
             "-cp",
             classpath,
             SERVICE_MAIN_CLASS,
         )
+        command += listOf("--cache-dir", cacheDir.toAbsolutePath().normalize().toString())
+        if (packageFilter.isNotEmpty()) {
+            command += listOf("--package", packageFilter)
+        }
         return try {
-            val started = ProcessBuilder(command)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
+            ProcessBuilder(command)
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start()
-            process = started
-            writer = started.outputStream.bufferedWriter()
-            reader = started.inputStream.bufferedReader()
-            if (!shutdownHookRegistered) {
-                shutdownHookRegistered = true
-                Runtime.getRuntime().addShutdownHook(Thread { stop() })
-            }
-            true
         } catch (e: Exception) {
             logger.warn("Unable to start JarInfer query service: {}", e.message)
-            stop()
-            false
-        }
-    }
-
-    private fun stop() {
-        runCatching { writer?.close() }
-        runCatching { reader?.close() }
-        writer = null
-        reader = null
-        val current = process
-        process = null
-        if (current != null && current.isAlive) {
-            current.destroy()
-            runCatching { current.waitFor(2, TimeUnit.SECONDS) }
-            if (current.isAlive) current.destroyForcibly()
+            null
         }
     }
 
@@ -266,6 +181,10 @@ internal class JarInferQueryServiceClient(
             loader = loader.parent
         }
         return entries.joinToString(File.pathSeparator)
+    }
+
+    private fun daemonThreadFactory(): ThreadFactory = ThreadFactory { runnable ->
+        Thread(runnable, "xlint-jar-infer-xap").apply { isDaemon = true }
     }
 
     companion object {
