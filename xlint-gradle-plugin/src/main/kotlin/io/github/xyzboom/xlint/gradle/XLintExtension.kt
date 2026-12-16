@@ -1,7 +1,7 @@
 package io.github.xyzboom.xlint.gradle
 
+import org.gradle.api.Action
 import org.gradle.api.NamedDomainObjectContainer
-import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
@@ -28,17 +28,12 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     val nullabilityBackendOptions: MapProperty<String, String> =
         objects.mapProperty(String::class.java, String::class.java)
 
-    /** Directory receiving the generated report. Defaults to `build/reports/xlint`. */
-    val reportDir: DirectoryProperty = objects.directoryProperty()
+    /** Console diagnostics and exported report formats. */
+    val report: XLintReportExtension = objects.newInstance(XLintReportExtension::class.java)
 
-    /** Report format: JSON, XML, HTML, or TEXT. */
-    val resultFormat: Property<String> = objects.property(String::class.java).convention("JSON")
-
-    /** Print one diagnostic line per issue to the Gradle task output. */
-    val consoleReport: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
-
-    /** Export the analysis report file. Disabled by default (console diagnostics only). */
-    val jsonReport: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+    fun report(action: Action<in XLintReportExtension>) {
+        action.execute(report)
+    }
 
     /** Minimum confidence level. */
     val confidenceLevel: Property<String> = objects.property(String::class.java).convention("LOW")

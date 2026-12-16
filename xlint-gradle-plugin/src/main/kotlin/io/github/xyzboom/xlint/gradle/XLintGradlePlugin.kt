@@ -28,7 +28,7 @@ import java.nio.file.Path
 class XLintGradlePlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("xlint", XLintExtension::class.java)
-        extension.reportDir.convention(project.layout.buildDirectory.dir("reports/xlint"))
+        extension.report.outputDir.convention(project.layout.buildDirectory.dir("reports/xlint"))
         extension.toolVersion.convention(defaultToolVersion())
 
         // Keep the XLint runtime (KAA/compiler/IntelliJ classes) off the
@@ -132,8 +132,9 @@ class XLintGradlePlugin : Plugin<Project> {
         val hasKotlin = collectKotlinSourceDirs(project, sourceSet).isNotEmpty() ||
             containsSourceWithExtension(sourceDirs, ".kt")
         val majorLanguage = if (hasKotlin) "kotlin" else "java"
-        val reportDir = extension.reportDir.get().asFile
-        if (extension.jsonReport.get()) {
+        val reportFormats = extension.report.selectedFormats()
+        val reportDir = extension.report.outputDir.get().asFile
+        if (reportFormats.isNotEmpty()) {
             reportDir.mkdirs()
         }
 
@@ -155,9 +156,8 @@ class XLintGradlePlugin : Plugin<Project> {
             kotlinStdLibPath = null,
             resultOutPath = reportDir.absolutePath,
             resultOutPrefix = "",
-            resultFormat = extension.resultFormat.get(),
-            consoleReport = extension.consoleReport.get(),
-            jsonReport = extension.jsonReport.get(),
+            resultFormats = reportFormats,
+            consoleReport = extension.report.console.get(),
             severityLevel = extension.severityLevel.get(),
             confidenceLevel = extension.confidenceLevel.get(),
             extendRulePath = null,

@@ -34,7 +34,10 @@ class HtmlFormatter : IFormatter {
         writeCss(filePath)
         writeImg(filePath)
         logger.info("Report will be wrote in $dirName ")
-        val html = File(dirName + File.separatorChar + "report." + fileExtension)
+        val html = File(filePath + File.separatorChar + "report." + fileExtension)
+        if (html.parentFile?.mkdirs() == false && !html.parentFile.exists()) {
+            throw RuntimeException("Can not create html report directory")
+        }
         if (!html.exists()){
             if (!html.createNewFile())
                 throw RuntimeException("Can not creat html report")
