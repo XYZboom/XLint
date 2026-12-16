@@ -7,10 +7,14 @@ import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAsserti
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
 import com.github.tnoalex.processor.kotlin.withJava.PlatformArgumentToNonNullKotlinParameterProcessor
 import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
+import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.JavaNullabilityModel
 import io.github.xyzboom.xlint.analysis.NullabilityBackend
+import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
+import io.github.xyzboom.xlint.analysis.SourceNullabilityBackend
+import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.analysis.Subject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -135,6 +139,64 @@ class NullabilityBackendIntegrationTest {
             val processor = PlatformArgumentToNonNullKotlinParameterProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
             assertTrue(collectIssues<PlatformArgumentPassedToNonNullKotlinParamIssue>(this).isEmpty())
+        }
+    }
+
+    @Test
+    fun sourceBackendInfersConservativeJavaNullability() {
+        runWithCompilerEnv("resources@sourceNullability") { env ->
+            val backend = SourceNullabilityBackend(env)
+            val method = { name: String, descriptor: String ->
+                Subject.JavaMethod(owner = "sourceNullability/Sample", name = name, descriptor = descriptor)
+            }
+
+            assertEquals(
+                JavaNullability.NULLABLE,
+                backend.query(method("nullableReturn", "()Ljava/lang/String;"), Element.Return)
+            )
+            assertEquals(
+                JavaNullability.NONNULL,
+                backend.query(method("nonNullReturn", "()Ljava/lang/String;"), Element.Return)
+            )
+            assertEquals(
+                JavaNullability.UNKNOWN,
+                backend.query(method("unknownReturn", "(Ljava/lang/String;)Ljava/lang/String;"), Element.Return)
+            )
+            assertEquals(
+                JavaNullability.NONNULL,
+                backend.query(method("getField", "()Ljava/lang/String;"), Element.Return)
+            )
+            assertEquals(
+                JavaNullability.NULLABLE,
+                backend.query(method("getNullableField", "()Ljava/lang/String;"), Element.Return)
+            )
+            assertEquals(
+                JavaNullability.NONNULL,
+                backend.query(method("useParam", "(Ljava/lang/String;)V"), Element.Parameter(0))
+            )
+            assertEquals(
+                JavaNullability.NULLABLE,
+                backend.query(method("checkParam", "(Ljava/lang/String;)V"), Element.Parameter(0))
+            )
+            assertEquals(
+                JavaNullability.NONNULL,
+                backend.query(Subject.JavaField("sourceNullability/Sample", "field", "Ljava/lang/String;"), Element.Field)
+            )
+            assertEquals(
+                JavaNullability.NULLABLE,
+                backend.query(Subject.JavaField("sourceNullability/Sample", "nullableField", "Ljava/lang/String;"), Element.Field)
+            )
+
+            val registryBackend = NullabilityBackendRegistry.default().create("source", environment = env)
+            assertEquals(
+                JavaNullability.NULLABLE,
+                registryBackend.query(method("nullableReturn", "()Ljava/lang/String;"), Element.Return)
+            )
+
+            val sampleClass = env.javaSourceFiles.single().classes.single()
+            val psiMethod = sampleClass.findMethodsByName("nonNullReturn", false).single()
+            val ruleContext = XLintContext(session, nullabilityBackend = backend)
+            assertEquals(JavaNullability.NONNULL, ruleContext.nullabilityOf(psiMethod))
         }
     }
 }
