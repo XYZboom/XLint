@@ -206,10 +206,14 @@ xlint {
     toolVersion.set("1.0-SNAPSHOT") // optional; defaults to the plugin version
     sourceSet.set("main")
 
-    // Optional JSON report export. Disabled by default: xlintCheck only prints diagnostics.
-    // jsonReport.set(true)
-    // reportDir.set(layout.buildDirectory.dir("reports/xlint"))
-    // resultFormat.set("JSON")
+    // Console diagnostics are enabled by default; report files are opt-in.
+    // report {
+    //     json.set(true)
+    //     html.set(true)
+    //     xml.set(true)
+    //     text.set(true)
+    //     outputDir.set(layout.buildDirectory.dir("reports/xlint"))
+    // }
 
     nullabilityBackends.put("jar", "jar-infer")
     nullabilityBackends.put("source", "source")
@@ -231,24 +235,22 @@ Other extension properties include `toolVersion` (runner dependency version), `n
 (global backend id), `confidenceLevel`, `severityLevel`, `jdkHome`, `kotlinVersion`, `apiVersion`, and
 `jvmTarget`.
 
-`consoleReport` controls one-line diagnostics in the Gradle task output and is enabled by default:
+`report` configures console diagnostics and report files. Console diagnostics are enabled by default and print one line per issue:
 
 ```kotlin
 xlint {
-    consoleReport.set(true)
+    report {
+        console.set(true) // false to suppress console diagnostics
+        json.set(true)    // JSON, XML, HTML, and TEXT are available
+        html.set(true)
+        // outputDir.set(layout.buildDirectory.dir("reports/xlint"))
+    }
 }
 ```
 
 Each issue is printed as `<severity>: <absolute-file>[:<line>] <issue-name> [<content>]`. No report file
-is written unless `jsonReport` is enabled:
-
-```kotlin
-xlint {
-    jsonReport.set(true) // writes JSON to reportDir, default build/reports/xlint
-}
-```
-
-Set `consoleReport.set(false)` to suppress the console lines when exporting a report.
+is written unless at least one format is enabled; enabled formats are written under `outputDir` (default
+`build/reports/xlint`).
 
 Maven plugin support is a planned follow-up: it should collect the same source roots, classpath, JDK,
 language settings, and backend/scope options, and invoke the same structured runner in a separate JVM.

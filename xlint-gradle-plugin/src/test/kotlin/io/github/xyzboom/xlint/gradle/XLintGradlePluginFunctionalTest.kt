@@ -83,8 +83,10 @@ class XLintGradlePluginFunctionalTest {
                     "jar:cacheDir",
                     layout.buildDirectory.dir("xlint-jar-infer-cache").get().asFile.absolutePath
                 )
-                resultFormat.set("JSON")
-                jsonReport.set(true)
+                report {
+                    json.set(true)
+                    html.set(true)
+                }
             }
             """.trimIndent()
         )
@@ -125,6 +127,10 @@ class XLintGradlePluginFunctionalTest {
         assertTrue(
             reportDir.listFiles().orEmpty().any { it.name.startsWith("result_") && it.extension == "json" },
             "XLint should write a JSON report",
+        )
+        assertTrue(
+            reportDir.walkTopDown().any { it.isFile && it.name == "report.html" },
+            "XLint should write an HTML report when enabled",
         )
         assertTrue(
             File(projectDir, "build/analyzer-output/facts.txt").isFile,

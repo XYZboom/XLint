@@ -38,13 +38,18 @@ import kotlin.system.exitProcess
 object XLintRunner {
     @JvmStatic
     fun main(args: Array<String>) {
-        val configPath = System.getenv("XLINT_RUN_CONFIG")
-            ?: args.firstOrNull()
-            ?: error("Missing XLint run config path (XLINT_RUN_CONFIG or first argument)")
-        val config = Gson().fromJson(File(configPath).readText(), XLintRunConfig::class.java)
-        run(config)
-        // KAA/IntelliJ background threads may keep the JVM alive after the run.
-        exitProcess(0)
+        try {
+            val configPath = System.getenv("XLINT_RUN_CONFIG")
+                ?: args.firstOrNull()
+                ?: error("Missing XLint run config path (XLINT_RUN_CONFIG or first argument)")
+            val config = Gson().fromJson(File(configPath).readText(), XLintRunConfig::class.java)
+            run(config)
+            // KAA/IntelliJ background threads may keep the JVM alive after the run.
+            exitProcess(0)
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            exitProcess(1)
+        }
     }
 
     @JvmStatic
@@ -67,7 +72,7 @@ object XLintRunner {
             srcPathPrefix = compilerSpec.srcPath.toFile().canonicalPath,
             resultOutPath = Path.of(config.resultOutPath),
             resultOutPrefix = config.resultOutPrefix,
-            resultFormat = parseEnum<FormatterTypeEnum>(config.resultFormat),
+            resultFormat = parseEnum<FormatterTypeEnum>(config.resultFormats.firstOrNull() ?: "JSON"),
         )
         val analyzerSpec = AnalyzerSpec(
             majorLang = config.majorLang,
@@ -89,8 +94,11 @@ object XLintRunner {
             .create(backendConfig, environment = compiler)
         val application = XLintApplication(analyzerSpec, compiler, backend)
         val context = application.run()
-        if (config.jsonReport) {
-            Reporter(analyzerSpec.formatterSpec, context).report()
+        if (config.resultFormats.isNotEmpty()) {
+            for (format in config.resultFormats) {
+                val reportSpec = formatterSpec.copy(resultFormat = parseEnum<FormatterTypeEnum>(format))
+                Reporter(reportSpec, context).report()
+            }
         }
         if (config.consoleReport) {
             ConsoleReporter.report(context, consoleOut)
