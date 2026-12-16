@@ -177,6 +177,89 @@ Key options:
 | `-nb, --nullability-backend` | Nullability backend id (`default`, `source`, `jar-infer`), optionally scoped as `jar=<id>` or `source=<id>` |
 | `--nullability-backend-option` | Backend-specific `key=value` option, optionally scoped as `jar:key=value` or `source:key=value` |
 
+### Gradle plugin
+
+The `xlint-gradle-plugin` module provides the `io.github.xyzboom.xlint` Gradle plugin and registers the
+`xlintCheck` task. It follows the KAA Quickstart plugin pattern: the plugin collects source roots,
+compile/runtime classpaths, JDK/language settings, report options, and nullability backend/scope
+configuration from the configured source set, writes a structured run configuration, and launches
+XLint's direct core runner in a **separate JVM** via a `JavaExec` task. It does not construct or parse
+XLint CLI arguments. The XLint runtime (Kotlin Analysis API/compiler/IntelliJ classes) stays in a
+dedicated `xlintToolClasspath` configuration, never on the Gradle daemon's plugin classpath.
+The direct core runner lives in the separate `xlint-gradle-runner` module; `xlint-cli` is not involved in
+Gradle runs.
+
+The plugin resolves its runner automatically as a dependency from the project repositories
+(`com.github.tnoalex:xlint-gradle-runner:<toolVersion>`); users do not download or configure a jar:
+
+```kotlin
+plugins {
+    id("java") // or kotlin("jvm")
+    id("io.github.xyzboom.xlint")
+}
+
+repositories {
+    mavenCentral() // or the repository containing xlint-gradle-runner
+}
+
+xlint {
+    toolVersion.set("1.0-SNAPSHOT") // optional; defaults to the plugin version
+    sourceSet.set("main")
+    reportDir.set(layout.buildDirectory.dir("reports/xlint"))
+    resultFormat.set("JSON")
+
+    nullabilityBackends.put("jar", "jar-infer")
+    nullabilityBackends.put("source", "source")
+    nullabilityBackendOptions.put("jar:cacheDir", layout.buildDirectory.dir("jar-infer-cache").get().asFile.absolutePath)
+
+    // Set to true if the analysis backend needs compiled output.
+    dependsOnCompile.set(false)
+}
+```
+
+Inside this multi-project build the runner project (`:xlint-gradle-runner`) is used directly; published
+plugins resolve the artifact coordinates from repositories.
+
+```bash
+./gradlew xlintCheck
+```
+
+Other extension properties include `toolVersion` (runner dependency version), `nullabilityBackend`
+(global backend id), `confidenceLevel`, `severityLevel`, `jdkHome`, `kotlinVersion`, `apiVersion`, and
+`jvmTarget`.
+
+Maven plugin support is a planned follow-up: it should collect the same source roots, classpath, JDK,
+language settings, and backend/scope options, and invoke the same structured runner in a separate JVM.
+Maven implementation can follow once the Gradle extension interface stabilizes.
+
+#### External Gradle analyzer integration
+
+Gradle-only analyzers can be connected through the public `xlint.externalAnalyzers` container instead
+of adding plugin-specific logic to XLint:
+
+```kotlin
+xlint {
+    externalAnalyzers {
+        register("nullaway") {
+            taskName.set("nullAwayAnnotate")          // xlintCheck depends on this task
+            outputFiles.from(layout.buildDirectory.dir("nullaway")) // inputs + {output}/{outputs}
+            scope.set("source")                       // optional declaration scope
+            backendId.set("snapshot")                 // XLint nullability backend id
+            backendOptions.put("file", "{output}")
+        }
+    }
+}
+```
+
+- `taskName`: Gradle task producing the analyzer result; `xlintCheck` automatically depends on it.
+- `outputFiles`: analyzer outputs; registered as task inputs and available in options via `{output}`
+  (first file) and `{outputs}` (all files joined by the platform path separator).
+- `scope` + `backendId`: written to the structured run configuration as the scoped/global backend id.
+- `backendOptions`: written to the structured backend configuration; values may use `{output}` /
+  `{outputs}`.
+- Backend adapter jars can be added to the public `xlintToolClasspath` configuration; XLint discovers
+  `NullabilityBackendProvider` implementations through the existing `ServiceLoader` mechanism.
+
 ### JarInfer backend
 
 `jar-infer` is an optional backend for Java/JVM bytecode in JAR/AAR classpath entries. XLint starts
