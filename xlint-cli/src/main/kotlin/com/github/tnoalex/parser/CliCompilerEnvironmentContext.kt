@@ -4,6 +4,8 @@ import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.pom.PomModel
+import com.intellij.pom.tree.TreeAspect
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
@@ -54,6 +56,9 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
     init {
         session = buildStandaloneAnalysisAPISession(disposable) {
             this@CliCompilerEnvironmentContext.project = project
+            // Required for autocorrect/PSI mutation support during Java PSI resolution.
+            registerProjectService(TreeAspect::class.java)
+            registerProjectService(PomModel::class.java, MyPomModel(project))
 
             buildKtModuleProvider {
                 val jvmTarget = JvmTarget.fromString(compilerSpec.jvmTarget) ?: JvmTarget.DEFAULT
