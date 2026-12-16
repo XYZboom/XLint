@@ -157,7 +157,7 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
     private val nullabilityBackends by option(
         "-nb",
         "--nullability-backend",
-        help = "The nullability analysis backend id. Repeat with scope=<id> to select a backend per declaration origin (scopes: jar, source). Built-in ids: default, source"
+        help = "The nullability analysis backend id. Repeat with scope=<id> to select a backend per declaration origin (scopes: jar, source). Built-in ids: default, source, jar-infer"
     ).multiple()
 
     private val nullabilityBackendOptions by option(
