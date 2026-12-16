@@ -7,17 +7,6 @@ package io.github.xyzboom.xlint.analysis
  * analysis run. [query] remains available for backends that resolve symbols on
  * demand.
  */
-interface NullabilityBackend {
-    fun snapshot(): JavaNullabilityModel
-    fun query(subject: Subject, element: Element): JavaNullability
-
-    fun query(
-        subject: Subject,
-        element: Element,
-        scope: JavaNullabilityScope,
-    ): JavaNullability = query(subject, element)
-}
-
 class NullabilityQueryClient(
     private val service: NullabilityQueryService,
 ) : NullabilityBackend {

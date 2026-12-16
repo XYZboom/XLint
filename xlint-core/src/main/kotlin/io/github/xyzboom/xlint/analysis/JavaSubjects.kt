@@ -91,8 +91,19 @@ private fun PsiType.jvmDescriptor(): String = when (this) {
 
     is PsiClassType -> {
         val internalName = resolve()?.jvmInternalName()
-            ?: rawType().canonicalText.replace('.', '/')
-        "L$internalName;"
+        if (internalName != null) {
+            "L$internalName;"
+        } else {
+            val raw = rawType().canonicalText
+            // Unresolved single-letter type variables (e.g. generic method's
+            // `T`) erase to Object; unresolved ordinary class names keep their
+            // original descriptor form.
+            if (raw.length == 1 && raw[0].isUpperCase()) {
+                "Ljava/lang/Object;"
+            } else {
+                "L${raw.replace('.', '/')};"
+            }
+        }
     }
 
     is PsiWildcardType -> "Ljava/lang/Object;"

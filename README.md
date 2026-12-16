@@ -221,8 +221,15 @@ xlint {
 
     // Set to true if the analysis backend needs compiled output.
     dependsOnCompile.set(false)
+    // Build project-dependency artifacts before analysis (default: true).
+    dependsOnDependencies.set(true)
 }
 ```
+
+`xlintCheck` depends by default on the tasks producing `compileClasspath` and `runtimeClasspath`
+artifacts, so sibling-project JARs are built before the analyzer starts and are present in the run
+configuration. Set `dependsOnDependencies.set(false)` only when all dependency artifacts are
+guaranteed to exist already.
 
 Inside this multi-project build the runner project (`:xlint-gradle-runner`) is used directly; published
 plugins resolve the artifact coordinates from repositories.
@@ -265,10 +272,10 @@ of adding plugin-specific logic to XLint:
 xlint {
     externalAnalyzers {
         register("nullaway") {
-            taskName.set("nullAwayAnnotate")          // xlintCheck depends on this task
-            outputFiles.from(layout.buildDirectory.dir("nullaway")) // inputs + {output}/{outputs}
+            taskName.set("nullAwaySnapshot")          // xlintCheck depends on this task
+            outputFiles.from(layout.buildDirectory.file("nullaway-annotator/snapshot.json")) // inputs + {output}/{outputs}
             scope.set("source")                       // optional declaration scope
-            backendId.set("snapshot")                 // XLint nullability backend id
+            backendId.set("nullaway")                 // build-driven NullAway backend
             backendOptions.put("file", "{output}")
         }
     }
@@ -283,6 +290,71 @@ xlint {
   `{outputs}`.
 - Backend adapter jars can be added to the public `xlintToolClasspath` configuration; XLint discovers
   `NullabilityBackendProvider` implementations through the existing `ServiceLoader` mechanism.
+
+#### NullAway backend (Gradle-only)
+
+`nullaway` is a Gradle-only backend for NullAway whole-program inference results. NullAwayAnnotator
+is build-driven, so it cannot be selected from the XLint CLI (`-nb`). The Gradle plugin provides
+two tasks for the full pipeline:
+
+- `nullAwayAnnotate`: copies the root project into `build/nullaway-annotator/work`, runs
+  NullAwayAnnotator on that disposable copy, and leaves the injected annotations in the copy's
+  compiled Java classes. **The original project sources and build files are never written to.**
+- `nullAwaySnapshot`: converts inferred nullability from those compiled Java classes into the XAP
+  snapshot JSON file. It uses AnnotatorScanner's `class_records.tsv` to restrict results to
+  analyzed classes: `@Nullable` becomes `nullable`, `@NonNull` becomes `nonNull`, and unannotated
+  non-primitive elements become `nonNull` under NullAway's non-null-by-default convention.
+  Elements annotated with `@NullUnmarked` are left `UNKNOWN`.
+
+The target project's JavaCompile tasks must be configured with NullAway (>= 0.10.10) and
+AnnotatorScanner (>= 1.3.6), with their config files under the fixed paths
+`build/nullaway-annotator/annotator/nullaway.xml` and
+`build/nullaway-annotator/annotator/scanner.xml` relative to the project applying the plugin.
+NullAwayAnnotator's own configuration is owned by the copied project; no user source is edited.
+
+```kotlin
+xlint {
+    nullAwayAnnotator {
+        enabled.set(true)
+        buildCommand.set("./gradlew compileJava")
+    }
+    externalAnalyzers {
+        register("nullaway") {
+            taskName.set("nullAwaySnapshot")
+            outputFiles.from(layout.buildDirectory.file("nullaway-annotator/snapshot.json"))
+            scope.set("source")
+            backendId.set("nullaway")
+            backendOptions.put("file", "{output}")
+        }
+    }
+}
+```
+
+`nullAwayAnnotator` options include `version` (default `1.3.15`), `nullableAnnotation`
+(default `javax.annotation.Nullable`), `initializer`, `suppressRemainingAnnotation`,
+`languageLevel`, `outputDir`, `snapshotFile`, `classesDirs` (defaults to all `main` source-set
+Java class directories in the build; class directories outside the project root are used as-is),
+`jarInfer` (default `true`), `jarInferCacheDir`, and `librarySnapshots`.
+The file format is the `NullabilitySnapshot` JSON shown in
+[the XAP specification](doc/analysis_protocol.md#snapshot-files).
+
+The Gradle-only `nullaway` backend composes multiple fact sources into one model with deterministic
+priority: the project source snapshot (highest), optional `librarySnapshots` files (for JDK/library
+models or JetBrains external annotations), and classpath JAR/AAR facts from the existing JarInfer
+service (`jarInfer`, lowest priority). When a Gradle external analyzer selects `nullaway` for the
+`source` scope and no `jar` backend was configured explicitly, the plugin uses the same composite
+`nullaway` backend for the `jar` scope as well. Set `jarInfer.set(false)` to disable classpath JAR
+analysis, or configure an explicit `jar` backend to override it. If both the
+`xlint.nullAwayAnnotator` extension properties and an external analyzer's `backendOptions` specify
+the same option (for example `jarInfer` or `libraryFiles`), the explicit `backendOptions` value wins.
+
+Facts are matched by JVM signature (`owner`, `name`, `descriptor`) and element (`return`,
+`parameter` with index, or `field`). An explicitly configured snapshot file that is missing or
+unreadable fails fast; malformed JSON, incompatible protocol versions, unsupported properties, and
+invalid values are reported as warnings and ignored, and valid `unknown` facts are treated as
+omitted. All unmatched declarations remain `UNKNOWN` and keep XLint's platform-type fallback.
+`SnapshotFileAdapter` is a reusable adapter; NullAwayAnnotator is the current backend using it, and
+Checker Framework WPI or other tools can provide their own adapter/backend as needed.
 
 ### JarInfer backend
 

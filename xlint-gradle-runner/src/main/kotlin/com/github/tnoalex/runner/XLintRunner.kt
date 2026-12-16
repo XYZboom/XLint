@@ -93,7 +93,9 @@ object XLintRunner {
         // Some legacy processors still resolve beans through ApplicationContext.
         initLegacyApplication(analyzerSpec)
         val backendConfig = config.nullability.toBackendConfig()
+        // NullAwayAnnotator is build-driven; expose its backend only in the Gradle runner.
         val backend = NullabilityBackendRegistry.default()
+            .withProviders(NullAwayNullabilityBackendProvider)
             .create(backendConfig, environment = compiler)
         val application = XLintApplication(analyzerSpec, compiler, backend)
         val context = application.run()

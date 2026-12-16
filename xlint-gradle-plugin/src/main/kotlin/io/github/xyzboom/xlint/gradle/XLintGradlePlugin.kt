@@ -68,6 +68,11 @@ class XLintGradlePlugin : Plugin<Project> {
             })
         }
 
+        val analyzerSupports: List<AnalyzerSupport> = listOf(
+            NullAwayGradleSupport(project, extension, xlintToolClasspath)
+        )
+        analyzerSupports.forEach { it.configure() }
+
         val xlintCheck = project.tasks.register(
             "xlintCheck",
             JavaExec::class.java,
@@ -79,7 +84,7 @@ class XLintGradlePlugin : Plugin<Project> {
                 task.classpath = xlintToolClasspath
                 task.onlyIf { extension.enabled.get() }
                 task.doFirst {
-                    writeRunConfig(project, extension, task)
+                    writeRunConfig(project, extension, task, analyzerSupports)
                 }
             },
         )
@@ -93,16 +98,27 @@ class XLintGradlePlugin : Plugin<Project> {
                     task.inputs.files(analyzer.outputFiles)
                 })
             }
+            val analysisSourceSets = collectAnalysisSourceSets(project, extension)
+            if (extension.dependsOnDependencies.get()) {
+                xlintCheck.configure(org.gradle.api.Action { task ->
+                    for ((owner, sourceSet) in analysisSourceSets) {
+                        // Build sibling-project JARs and other classpath artifacts before analysis.
+                        task.dependsOn(sourceSet.compileClasspath)
+                        val runtimeClasspath = owner.configurations.findByName(
+                            sourceSet.runtimeClasspathConfigurationName
+                        )
+                        if (runtimeClasspath != null) {
+                            task.dependsOn(runtimeClasspath)
+                        }
+                    }
+                })
+            }
             if (extension.dependsOnCompile.get()) {
-                val sourceSetName = extension.sourceSet.get()
-                val sourceSet = project.extensions
-                    .findByType(SourceSetContainer::class.java)
-                    ?.findByName(sourceSetName)
-                if (sourceSet != null) {
-                    xlintCheck.configure(org.gradle.api.Action { task ->
-                        task.dependsOn(sourceSet.classesTaskName)
-                    })
-                }
+                xlintCheck.configure(org.gradle.api.Action { task ->
+                    for ((owner, sourceSet) in analysisSourceSets) {
+                        task.dependsOn(owner.tasks.named(sourceSet.classesTaskName))
+                    }
+                })
             }
         }
     }
@@ -111,6 +127,7 @@ class XLintGradlePlugin : Plugin<Project> {
         project: Project,
         extension: XLintExtension,
         task: JavaExec,
+        analyzerSupports: List<AnalyzerSupport>,
     ) {
         val inputs = collectAnalysisInputs(project, extension)
         if (inputs.sourceDirs.isEmpty()) {
@@ -153,7 +170,7 @@ class XLintGradlePlugin : Plugin<Project> {
             severityLevel = extension.severityLevel.get(),
             confidenceLevel = extension.confidenceLevel.get(),
             extendRulePath = null,
-            nullability = buildNullabilityConfig(extension),
+            nullability = buildNullabilityConfig(extension, analyzerSupports),
         )
 
         val configFile = project.layout.buildDirectory.file("xlint/xlint-run.json").get().asFile
@@ -164,7 +181,10 @@ class XLintGradlePlugin : Plugin<Project> {
         task.environment("XLINT_RUN_CONFIG", configFile.absolutePath)
     }
 
-    private fun buildNullabilityConfig(extension: XLintExtension): XLintGradleNullabilityConfig {
+    private fun buildNullabilityConfig(
+        extension: XLintExtension,
+        analyzerSupports: List<AnalyzerSupport>,
+    ): XLintGradleNullabilityConfig {
         var defaultId = extension.nullabilityBackend.get().trim().ifEmpty { "default" }
         val defaultOptions = LinkedHashMap<String, String>()
         val scopedIds = LinkedHashMap<String, String>()
@@ -247,6 +267,7 @@ class XLintGradlePlugin : Plugin<Project> {
                     .replace("{output}", firstOutput)
                     .replace("{outputs}", allOutputs)
             }
+            analyzerSupports.forEach { it.enrichBackendOptions(backendId, options) }
             if (scope != null) {
                 val existing = scopedIds[scope]
                 if (existing != null && existing != backendId) {
@@ -269,6 +290,8 @@ class XLintGradlePlugin : Plugin<Project> {
             }
         }
 
+        analyzerSupports.forEach { it.applyScopeFallback(scopedIds, scopedOptions) }
+
         return XLintGradleNullabilityConfig(
             defaultBackend = XLintGradleBackendSpec(defaultId, defaultOptions),
             scopedBackends = scopedIds.mapValues { (scope, id) ->
@@ -282,35 +305,43 @@ class XLintGradlePlugin : Plugin<Project> {
         val classpath: List<File>,
     )
 
-    private fun collectAnalysisInputs(
+    private fun collectAnalysisSourceSets(
         project: Project,
         extension: XLintExtension,
-    ): AnalysisInputs {
+    ): List<Pair<Project, org.gradle.api.tasks.SourceSet>> {
         val sourceSetName = extension.sourceSet.get()
         val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
         if (sourceSets != null) {
             val sourceSet = sourceSets.findByName(sourceSetName)
                 ?: throw GradleException("Unknown XLint source set '$sourceSetName'")
-            val sourceDirs = collectSourceDirs(project, sourceSet)
-            if (sourceDirs.isNotEmpty() || project.subprojects.isEmpty()) {
-                val classpath = LinkedHashSet<File>()
-                classpath.addAll(sourceSet.compileClasspath.files)
-                classpath.addAll(sourceSet.runtimeClasspath.files)
-                return AnalysisInputs(sourceDirs, classpath.toList())
+            if (collectSourceDirs(project, sourceSet).isNotEmpty() || project.subprojects.isEmpty()) {
+                return listOf(project to sourceSet)
             }
         }
 
         // Multi-project root application: aggregate the selected source set
         // from all subprojects. Also covers a root that applies a JVM plugin
         // but has no source directories of its own.
-        val sourceDirs = LinkedHashSet<File>()
-        val classpath = LinkedHashSet<File>()
+        val result = ArrayList<Pair<Project, org.gradle.api.tasks.SourceSet>>()
         for (subproject in project.allprojects) {
             if (subproject == project) continue
             val subSourceSets = subproject.extensions.findByType(SourceSetContainer::class.java)
                 ?: continue
             val sourceSet = subSourceSets.findByName(sourceSetName) ?: continue
-            sourceDirs.addAll(collectSourceDirs(subproject, sourceSet))
+            result.add(subproject to sourceSet)
+        }
+        return result
+    }
+
+    private fun collectAnalysisInputs(
+        project: Project,
+        extension: XLintExtension,
+    ): AnalysisInputs {
+        val sourceSets = collectAnalysisSourceSets(project, extension)
+        val sourceDirs = LinkedHashSet<File>()
+        val classpath = LinkedHashSet<File>()
+        for ((owner, sourceSet) in sourceSets) {
+            sourceDirs.addAll(collectSourceDirs(owner, sourceSet))
             classpath.addAll(sourceSet.compileClasspath.files)
             classpath.addAll(sourceSet.runtimeClasspath.files)
         }

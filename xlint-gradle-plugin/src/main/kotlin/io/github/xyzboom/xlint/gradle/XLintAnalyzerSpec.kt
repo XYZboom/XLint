@@ -17,11 +17,11 @@ import javax.inject.Inject
  * xlint {
  *     externalAnalyzers {
  *         register("nullaway") {
- *             taskName.set("nullAwayAnnotate")
- *             outputFiles.from(layout.buildDirectory.dir("nullaway"))
+ *             taskName.set("nullAwaySnapshot")
+ *             outputFiles.from(layout.buildDirectory.file("nullaway-annotator/snapshot.json"))
  *             scope.set("source")
- *             backendId.set("snapshot")
- *             backendOptions.put("snapshot:file", "{output}")
+ *             backendId.set("nullaway")
+ *             backendOptions.put("file", "{output}")
  *         }
  *     }
  * }
