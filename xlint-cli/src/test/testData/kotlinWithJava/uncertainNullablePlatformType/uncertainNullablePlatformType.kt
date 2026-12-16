@@ -1,0 +1,182 @@
+// PROCESSOR: com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
+
+// FILE: java/JavaLibSample0.java
+package unclearPlatformType.java;
+
+import unclearPlatformType.kotlin.InterfaceA;
+import unclearPlatformType.kotlin.InterfaceB;
+
+import java.util.Random;
+
+public class JavaLibSample0 {
+    public static String funcInJava0() {
+        Random random = new Random();
+        if (random.nextInt() > 10) {
+            return "11111";
+        } else {
+            return null;
+        }
+    }
+
+    public static JavaMd funcInJava1() {
+        Random random = new Random();
+        if (random.nextInt() > 10) {
+            return null;
+        }
+        return new JavaMd();
+    }
+
+    public static InterfaceA intAInJava(){
+        return  new AInJava();
+    }
+
+    public static InterfaceB intBInJava(){
+        return new BInJava();
+    }
+}
+
+class AInJava implements InterfaceA, InterfaceB{
+
+}
+
+class BInJava implements InterfaceA,InterfaceB{
+
+}
+// FILE: java/JavaMd.java
+package unclearPlatformType.java;
+
+public class JavaMd {
+    public int prop;
+
+    public String name(){
+        return "";
+    }
+}
+// FILE: kotlin/unclearPlatformType/kotlin/KotlinInvokerSample0.kt
+package unclearPlatformType.kotlin
+
+import unclearPlatformType.java.JavaLibSample0
+
+fun funcInKotlin0(param:Int) {
+//    val data: dynamic = "112"
+    val union = if(param > 1) JavaLibSample0.intAInJava() else JavaLibSample0.intBInJava()
+    val value = JavaLibSample0.funcInJava0()
+    println(value)
+}
+
+interface InterfaceA {
+
+}
+
+interface InterfaceB {
+
+}
+
+class UseA : InterfaceA, InterfaceB {
+
+}
+
+class UseB : InterfaceA, InterfaceB {
+
+}
+// FILE: kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+package unclearPlatformType.kotlin
+
+import unclearPlatformType.java.JavaLibSample0
+
+val x = JavaLibSample0.funcInJava0() // EXPECT: 1
+val y: String
+    get() = JavaLibSample0.funcInJava1.name() // EXPECT: 2 // EXPECT: 3
+class KotlinMemberSample {
+    private val property0 = JavaLibSample0.funcInJava0() // EXPECT: 4
+    private val property1 // EXPECT: 5
+        get() = JavaLibSample0.funcInJava0()
+
+    fun test1(str: String) {
+
+    }
+
+    fun test() {
+        val x = JavaLibSample0.funcInJava0() // EXPECT: 6
+        test1(x)
+        if (x != null) {
+            test1(x)
+            test1(JavaLibSample0.funcInJava0()) // EXPECT: 7
+            test1(JavaLibSample0.funcInJava0()!!) // EXPECT: 8
+        } else {
+            test1(x)
+            println("x is null")
+        }
+        test1(x)
+    }
+
+    fun inKotlin(){
+        val x = JavaLibSample0.funcInJava1.name() // EXPECT: 9 // EXPECT: 10
+        test1(x)
+    }
+}
+// EXPECTATIONS:
+// 1: UncertainNullablePlatformTypeInPropertyIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: val x = JavaLibSample0.funcInJava0()
+//   lowerBound: kotlin/String
+//   propertyName: x
+//   upperBound: kotlin/String?
+// 2: UncertainNullablePlatformCallerIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   caller: JavaLibSample0.funcInJava1
+//   content: JavaLibSample0.funcInJava1
+//   smartCastedActualType: no smart cast
+// 3: UncertainNullablePlatformExpressionUsageIssue
+//   actualType: kotlin/String!
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: JavaLibSample0.funcInJava1.name()
+//   expectType: kotlin/String
+//   smartCastedActualType: no smart cast
+// 4: UncertainNullablePlatformTypeInPropertyIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: private val property0 = JavaLibSample0.funcInJava0()
+//   lowerBound: kotlin/String
+//   propertyName: property0
+//   upperBound: kotlin/String?
+// 5: UncertainNullablePlatformTypeInPropertyIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   lowerBound: kotlin/String
+//   propertyName: property1
+//   upperBound: kotlin/String?
+// 6: UncertainNullablePlatformTypeInPropertyIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: val x = JavaLibSample0.funcInJava0()
+//   lowerBound: kotlin/String
+//   propertyName: x
+//   upperBound: kotlin/String?
+// 7: UncertainNullablePlatformExpressionUsageIssue
+//   actualType: kotlin/String!
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: JavaLibSample0.funcInJava0()
+//   expectType: kotlin/String
+//   smartCastedActualType: no smart cast
+// 8: NonNullAssertionOnPlatformTypeIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: JavaLibSample0.funcInJava0()!!
+// 9: UncertainNullablePlatformCallerIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   caller: JavaLibSample0.funcInJava1
+//   content: JavaLibSample0.funcInJava1
+//   smartCastedActualType: no smart cast
+// 10: UncertainNullablePlatformTypeInPropertyIssue
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   content: val x = JavaLibSample0.funcInJava1.name()
+//   lowerBound: kotlin/String
+//   propertyName: x
+//   upperBound: kotlin/String?

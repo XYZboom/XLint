@@ -1,0 +1,34 @@
+// PROCESSOR: com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
+
+// FILE: src/main/java/unclearPlantformCaller/A.java
+package unclearPlantformCaller;
+
+public class A {
+    public static <T> T func(T t) {
+        return t;
+    }
+
+    public void func1() {}
+}
+// FILE: src/main/kotlin/unclearPlantformCaller/main.kt
+package unclearPlantformCaller
+
+class Test {
+    fun func() {
+        val streamAllBytes = javaClass.getResourceAsStream("route_guide_db.json").readAllBytes() // EXPECT: 1
+        A.func(A()).func1() // EXPECT: 2
+    }
+}
+// EXPECTATIONS:
+// 1: UncertainNullablePlatformCallerIssue
+//   affectedFiles:
+//     - src/main/kotlin/unclearPlantformCaller/main.kt
+//   caller: "javaClass.getResourceAsStream(\"route_guide_db.json\")"
+//   content: "javaClass.getResourceAsStream(\"route_guide_db.json\")"
+//   smartCastedActualType: no smart cast
+// 2: UncertainNullablePlatformCallerIssue
+//   affectedFiles:
+//     - src/main/kotlin/unclearPlantformCaller/main.kt
+//   caller: A.func(A())
+//   content: A.func(A())
+//   smartCastedActualType: no smart cast
