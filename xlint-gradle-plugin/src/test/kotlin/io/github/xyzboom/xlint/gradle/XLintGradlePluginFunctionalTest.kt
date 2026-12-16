@@ -84,6 +84,7 @@ class XLintGradlePluginFunctionalTest {
                     layout.buildDirectory.dir("xlint-jar-infer-cache").get().asFile.absolutePath
                 )
                 resultFormat.set("JSON")
+                jsonReport.set(true)
             }
             """.trimIndent()
         )
@@ -128,6 +129,85 @@ class XLintGradlePluginFunctionalTest {
         assertTrue(
             File(projectDir, "build/analyzer-output/facts.txt").isFile,
             "external analyzer task should run before xlintCheck",
+        )
+        assertTrue(
+            result.output.contains("Missing Nullability Annotation On Java"),
+            "xlintCheck should print issue diagnostics to the Gradle output",
+        )
+    }
+
+    @Test
+    fun xlintCheckPrintsConsoleDiagnosticsByDefaultWithoutWritingJsonReport() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-plugin-console-sample"
+            """.trimIndent()
+        )
+        val runnerShadowJar = System.getProperty("xlint.runner.shadowJar")
+            ?: error("xlint.runner.shadowJar system property is missing")
+        val runnerVersion = "1.0-SNAPSHOT"
+        val repoDir = File(projectDir, "repo")
+        val artifactDir = File(
+            repoDir,
+            "com/github/tnoalex/xlint-gradle-runner/$runnerVersion",
+        ).apply { mkdirs() }
+        File(runnerShadowJar).copyTo(
+            File(artifactDir, "xlint-gradle-runner-$runnerVersion.jar"),
+            overwrite = true,
+        )
+        File(artifactDir, "xlint-gradle-runner-$runnerVersion.pom").writeText(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.github.tnoalex</groupId>
+              <artifactId>xlint-gradle-runner</artifactId>
+              <version>$runnerVersion</version>
+              <packaging>jar</packaging>
+            </project>
+            """.trimIndent()
+        )
+        File(projectDir, "build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java")
+                id("io.github.xyzboom.xlint")
+            }
+
+            repositories {
+                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/java/sample/JavaLib.java").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package sample;
+
+                public class JavaLib {
+                    public String getName() {
+                        return "fixture";
+                    }
+                }
+                """.trimIndent()
+            )
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("Missing Nullability Annotation On Java"),
+            "xlintCheck should print diagnostics by default",
+        )
+        assertTrue(
+            !File(projectDir, "build/reports/xlint").exists(),
+            "no report directory should be created unless jsonReport is enabled",
         )
     }
 }

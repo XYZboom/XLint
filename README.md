@@ -205,8 +205,11 @@ repositories {
 xlint {
     toolVersion.set("1.0-SNAPSHOT") // optional; defaults to the plugin version
     sourceSet.set("main")
-    reportDir.set(layout.buildDirectory.dir("reports/xlint"))
-    resultFormat.set("JSON")
+
+    // Optional JSON report export. Disabled by default: xlintCheck only prints diagnostics.
+    // jsonReport.set(true)
+    // reportDir.set(layout.buildDirectory.dir("reports/xlint"))
+    // resultFormat.set("JSON")
 
     nullabilityBackends.put("jar", "jar-infer")
     nullabilityBackends.put("source", "source")
@@ -227,6 +230,25 @@ plugins resolve the artifact coordinates from repositories.
 Other extension properties include `toolVersion` (runner dependency version), `nullabilityBackend`
 (global backend id), `confidenceLevel`, `severityLevel`, `jdkHome`, `kotlinVersion`, `apiVersion`, and
 `jvmTarget`.
+
+`consoleReport` controls one-line diagnostics in the Gradle task output and is enabled by default:
+
+```kotlin
+xlint {
+    consoleReport.set(true)
+}
+```
+
+Each issue is printed as `<severity>: <absolute-file>[:<line>] <issue-name> [<content>]`. No report file
+is written unless `jsonReport` is enabled:
+
+```kotlin
+xlint {
+    jsonReport.set(true) // writes JSON to reportDir, default build/reports/xlint
+}
+```
+
+Set `consoleReport.set(false)` to suppress the console lines when exporting a report.
 
 Maven plugin support is a planned follow-up: it should collect the same source roots, classpath, JDK,
 language settings, and backend/scope options, and invoke the same structured runner in a separate JVM.

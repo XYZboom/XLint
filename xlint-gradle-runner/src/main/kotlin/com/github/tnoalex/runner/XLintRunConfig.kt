@@ -20,6 +20,8 @@ data class XLintRunConfig(
     val resultOutPath: String = "",
     val resultOutPrefix: String = "",
     val resultFormat: String = "JSON",
+    val consoleReport: Boolean = true,
+    val jsonReport: Boolean = false,
     val severityLevel: String = "SUGGESTION",
     val confidenceLevel: String = "LOW",
     val extendRulePath: String? = null,

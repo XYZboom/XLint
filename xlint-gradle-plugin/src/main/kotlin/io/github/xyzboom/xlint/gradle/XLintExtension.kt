@@ -34,6 +34,12 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     /** Report format: JSON, XML, HTML, or TEXT. */
     val resultFormat: Property<String> = objects.property(String::class.java).convention("JSON")
 
+    /** Print one diagnostic line per issue to the Gradle task output. */
+    val consoleReport: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    /** Export the analysis report file. Disabled by default (console diagnostics only). */
+    val jsonReport: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
     /** Minimum confidence level. */
     val confidenceLevel: Property<String> = objects.property(String::class.java).convention("LOW")
 
