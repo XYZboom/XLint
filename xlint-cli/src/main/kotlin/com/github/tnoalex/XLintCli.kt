@@ -154,7 +154,7 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
     private val nullabilityBackend by option(
         "-nb",
         "--nullability-backend",
-        help = "The nullability analysis backend id. Built-in id: default"
+        help = "The nullability analysis backend id. Built-in ids: default, source"
     ).default("default")
 
     override fun run() {
@@ -166,7 +166,8 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             val compiler = CliCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
             // todo: remove next line after migrating all the code to XLint
             initApplication(analyzerSpec)
-            val backend = NullabilityBackendRegistry.default().create(nullabilityBackend)
+            val backend = NullabilityBackendRegistry.default()
+                .create(nullabilityBackend, environment = compiler)
             val application = XLintApplication(analyzerSpec, compiler, backend)
             val context = application.run()
             if (analyzerSpec.debugSpec.notAllowedReport()) return
