@@ -1,9 +1,25 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
+import org.gradle.api.tasks.PathSensitivity
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.github.johnrengelman.shadow") version "8.1.1"
     application
+}
+
+val testGeneratorClasspath by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+    }
 }
 
 dependencies {
@@ -14,8 +30,11 @@ dependencies {
     implementation("com.github.ajalt.clikt:clikt:4.2.2")
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.10.2")
+    testImplementation("com.google.code.gson:gson:2.10.1")
     testImplementation(project(":xlint-issues"))
     testImplementation(project(":xlint-processor"))
+
+    testGeneratorClasspath(project(":xlint-test-generator"))
 }
 
 
@@ -48,4 +67,49 @@ application {
 val compileKotlin: KotlinCompile by tasks
 compileKotlin.compilerOptions {
     freeCompilerArgs.set(listOf("-Xcontext-parameters"))
+}
+
+val testDataSourceDir = layout.projectDirectory.dir("src/test/testData")
+val generatedTestSourceDir = layout.buildDirectory.dir("generated/test/kotlin")
+
+val generateTests = tasks.register<JavaExec>("generateTests") {
+    group = "Generate"
+    description = "Generates JUnit 5 tests for each testData project under src/test/testData."
+    mainClass.set("com.github.tnoalex.testgenerator.GenerateXLintTestsKt")
+    classpath = testGeneratorClasspath
+    workingDir = rootProject.projectDir
+    args(
+        generatedTestSourceDir.get().asFile.absolutePath,
+        testDataSourceDir.asFile.absolutePath
+    )
+    inputs.dir(testDataSourceDir)
+        .withPropertyName("testData")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generatedTestSourceDir)
+        .withPropertyName("generatedTests")
+    doFirst {
+        // Remove stale generated tests before regenerating.
+        generatedTestSourceDir.get().asFile.deleteRecursively()
+    }
+}
+
+sourceSets["test"].java.srcDir(generatedTestSourceDir)
+
+tasks.named("compileTestKotlin") {
+    dependsOn(generateTests)
+    inputs.dir(generatedTestSourceDir)
+        .withPropertyName("generatedTestSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.test {
+    dependsOn(generateTests)
+    systemProperty(
+        "xlint.testData.root",
+        testDataSourceDir.asFile.absolutePath
+    )
+    systemProperty(
+        "xlint.update.test.data",
+        providers.gradleProperty("xlint.update.test.data").getOrElse("false")
+    )
 }
