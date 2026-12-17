@@ -185,24 +185,34 @@ class DependencySourceSnapshotCache(
                 gson.toJson(StoredMetadata.from(metadata)),
                 StandardCharsets.UTF_8,
             )
+            var backup: Path? = null
+            if (Files.exists(entry)) {
+                backup = root.resolve(".old-${System.nanoTime()}-${Thread.currentThread().id}")
+                try {
+                    Files.move(entry, backup, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(entry, backup)
+                }
+            }
             try {
-                Files.move(
-                    tempDir,
-                    entry,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(tempDir, entry)
-            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                try {
+                    Files.move(tempDir, entry, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(tempDir, entry)
+                }
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
                 // Another concurrent writer won the race; reuse it if valid.
                 deleteRecursively(tempDir)
+                backup?.let { deleteRecursively(it) }
                 return lookup(identity, fingerprint)
-                    ?: throw IOException("Cache entry exists but is invalid: $entry")
-            } catch (_: java.nio.file.DirectoryNotEmptyException) {
-                deleteRecursively(tempDir)
-                return lookup(identity, fingerprint)
-                    ?: throw IOException("Cache entry exists but is invalid: $entry")
+                    ?: throw IOException("Cache entry exists but is invalid: $entry", e)
+            } catch (e: Exception) {
+                backup?.let { old ->
+                    if (!Files.exists(entry)) runCatching { Files.move(old, entry) }
+                }
+                throw e
             }
+            backup?.let { deleteRecursively(it) }
         } catch (e: Exception) {
             deleteRecursively(tempDir)
             throw e
@@ -310,12 +320,9 @@ class DependencySourceSnapshotCache(
         const val METADATA_FILE = "metadata.json"
 
         fun defaultCacheRoot(): Path {
-            val xdg = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }
-            return if (xdg != null) {
-                Path.of(xdg).resolve("xlint/nullaway-source-models")
-            } else {
-                Path.of(System.getProperty("user.home"), ".cache/xlint/nullaway-source-models")
-            }
+            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
+                ?: error("Unable to determine the current user's home directory")
+            return Path.of(home).resolve(".xlint").resolve("nullaway-source-models")
         }
 
         fun normalizeRemoteGitUrl(raw: String): String {

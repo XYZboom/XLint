@@ -365,6 +365,77 @@ class NullAwayBackendTest {
         assertEquals(JavaNullability.NULLABLE, withUser.query(method, Element.Return))
     }
 
+    @Test
+    fun dependencySourceSnapshotsSitBetweenCuratedLibrariesAndLibraryModels() {
+        val noArgMethod = Subject.JavaMethod(
+            owner = "com/example/Foo",
+            name = "bar",
+            descriptor = "()Ljava/lang/String;",
+        )
+        fun snapshot(name: String, value: String, owner: String, methodName: String): Path = writeSnapshot(
+            name,
+            """
+            {
+              "protocolVersion": "0.1",
+              "facts": [
+                {
+                  "subject": {
+                    "language": "java",
+                    "kind": "method",
+                    "owner": "$owner",
+                    "name": "$methodName",
+                    "descriptor": "()Ljava/lang/String;"
+                  },
+                  "element": {"kind": "return"},
+                  "property": "nullability",
+                  "value": "$value"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val source = snapshot("project-source.json", "nullable", "com/example/Foo", "bar")
+        val dependency = snapshot("dependency-source.json", "nonNull", "com/example/Foo", "bar")
+        val dependencyOnly = snapshot("dependency-only.json", "nonNull", "org/example/Lib", "value")
+        val curated = snapshot("curated-library.json", "nullable", "com/example/Foo", "bar")
+
+        // dependencySourceFiles is analyzable on its own.
+        val dependencyBackend = gradleRunnerRegistry().create(
+            "nullaway",
+            mapOf("dependencySourceFiles" to dependencyOnly.toString(), "jarInfer" to "false"),
+        )
+        assertEquals(
+            JavaNullability.NONNULL,
+            dependencyBackend.query(
+                Subject.JavaMethod("org/example/Lib", "value", "()Ljava/lang/String;"),
+                Element.Return,
+            ),
+        )
+
+        // Project source overrides dependency source; curated librarySnapshots
+        // override dependency source as well.
+        val composed = gradleRunnerRegistry().create(
+            "nullaway",
+            mapOf(
+                "file" to source.toString(),
+                "dependencySourceFiles" to dependency.toString(),
+                "libraryFiles" to curated.toString(),
+                "jarInfer" to "false",
+            ),
+        )
+        assertEquals(JavaNullability.NULLABLE, composed.query(noArgMethod, Element.Return))
+
+        val dependencyVersusCurated = gradleRunnerRegistry().create(
+            "nullaway",
+            mapOf(
+                "dependencySourceFiles" to dependency.toString(),
+                "libraryFiles" to curated.toString(),
+                "jarInfer" to "false",
+            ),
+        )
+        assertEquals(JavaNullability.NULLABLE, dependencyVersusCurated.query(noArgMethod, Element.Return))
+    }
+
     private fun gradleRunnerRegistry(): NullabilityBackendRegistry {
         return NullabilityBackendRegistry.default()
             .withProviders(NullAwayNullabilityBackendProvider)

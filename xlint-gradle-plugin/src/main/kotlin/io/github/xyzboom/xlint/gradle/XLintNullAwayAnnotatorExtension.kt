@@ -84,6 +84,28 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val libraryModelsSnapshotFile: RegularFileProperty = objects.fileProperty()
 
     /**
+     * Cache directory for source-level NullAway snapshots. Defaults to
+     * `~/.xlint/nullaway-source-models` (resolved from `user.home`, with no
+     * platform-specific `~` path).
+     */
+    val cacheDir: DirectoryProperty = objects.directoryProperty()
+
+    /** Use the persistent source snapshot cache (default: true). */
+    val useCache: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    /**
+     * Recursively inspect resolved project dependencies; open-source
+     * dependencies with a resolvable sources JAR are analyzed via
+     * NullAwayAnnotator, while dependencies without sources fall back to the
+     * existing bytecode JarInfer backend (default: true).
+     */
+    val dependencySourceAnalysis: Property<Boolean> =
+        objects.property(Boolean::class.java).convention(true)
+
+    /** Output directory for dependency source snapshots. */
+    val dependencySourceSnapshotDir: DirectoryProperty = objects.directoryProperty()
+
+    /**
      * Optional XAP snapshot files from JDK/library/external-annotation
      * converters. They are merged into the Gradle-only `nullaway` backend with
      * lower priority than the project source snapshot.

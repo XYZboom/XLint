@@ -11,9 +11,6 @@ import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import javax.inject.Inject
 
 /**
@@ -54,6 +51,15 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:OutputDirectory
     abstract val workDir: DirectoryProperty
 
+    @get:Internal
+    abstract val cacheDir: DirectoryProperty
+
+    @get:Input
+    abstract val useCache: Property<Boolean>
+
+    @get:Input
+    abstract val cacheFingerprint: Property<String>
+
     @get:Inject
     abstract val execOperations: ExecOperations
 
@@ -65,92 +71,43 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
                 "xlint.nullAwayAnnotator.buildCommand must be set when NullAwayAnnotator is enabled"
             )
         }
-        val jar = resolveAnnotatorJar()
+        val jar = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
         val workRoot = workDir.get().asFile
-        workRoot.deleteRecursively()
-        workRoot.mkdirs()
-        copyDirectory(rootProjectDir.get().asFile, workRoot)
-
-        val relativeProject = projectPathFromRoot.get().trim().trim('/', '\\')
-        val copiedProjectDir = if (relativeProject.isEmpty()) workRoot else File(workRoot, relativeProject)
-        if (!copiedProjectDir.isDirectory) {
-            throw GradleException("Copied project directory does not exist: ${copiedProjectDir.absolutePath}")
+        val projectRoot = rootProjectDir.get().asFile
+        val cacheIdentity = if (useCache.get()) {
+            NullAwayLocalGitIdentity.resolve(projectRoot.toPath())
+        } else {
+            null
         }
-
-        // NullAwayAnnotator requires an empty output directory; paths.tsv belongs there too.
-        val annotatorOutDir = File(copiedProjectDir, ANNOTATOR_OUTPUT_DIR)
-        annotatorOutDir.deleteRecursively()
-        annotatorOutDir.mkdirs()
-        val nullawayConfig = File(annotatorOutDir, "nullaway.xml")
-        val scannerConfig = File(annotatorOutDir, "scanner.xml")
-        val pathsFile = File(annotatorOutDir, "paths.tsv")
-        pathsFile.writeText("${nullawayConfig.absolutePath}\t${scannerConfig.absolutePath}\n")
-
-        val escapedWorkDir = copiedProjectDir.absolutePath.replace("'", "'\\''")
-        val commandLine = mutableListOf(
-            File(System.getProperty("java.home"), "bin/java").absolutePath,
-            "-jar",
-            jar.absolutePath,
-            "-bc",
-            "cd '$escapedWorkDir' && $command",
-            "-d",
-            annotatorOutDir.absolutePath,
-            "-n",
-            nullableAnnotation.get(),
-            "-cp",
-            pathsFile.absolutePath,
-            "-cn",
-            "NULLAWAY",
-            "-i",
-            initializer.get(),
-            "-sre",
-            suppressRemainingAnnotation.get(),
-            "-ll",
-            languageLevel.get(),
-        )
-        execOperations.exec { spec ->
-            spec.commandLine(commandLine)
-            spec.workingDir(workRoot)
-            spec.isIgnoreExitValue = false
-        }
-    }
-
-    private fun resolveAnnotatorJar(): File {
-        val jars = annotatorClasspath.files.filter { it.isFile && it.name.endsWith(".jar") }
-        return jars.firstOrNull { it.name.startsWith("annotator-core") }
-            ?: throw GradleException(
-                "Could not resolve NullAwayAnnotator (edu.ucr.cs.riple.annotator:annotator-core); " +
-                    "resolved jars: ${jars.joinToString { it.name }.ifEmpty { "<none>" }}; " +
-                    "check repositories and xlint.nullAwayAnnotator.version"
-            )
-    }
-
-    private fun copyDirectory(source: File, target: File) {
-        val children = source.listFiles()
-            ?: throw GradleException("Unable to list directory for project copy: ${source.absolutePath}")
-        for (child in children) {
-            if (child.name in EXCLUDED_DIRECTORIES) continue
-            val destination = File(target, child.name)
-            if (child.isDirectory) {
-                destination.mkdirs()
-                copyDirectory(child, destination)
-            } else if (child.isFile) {
-                destination.parentFile?.mkdirs()
-                try {
-                    Files.copy(
-                        child.toPath(),
-                        destination.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.COPY_ATTRIBUTES,
-                    )
-                } catch (e: Exception) {
-                    throw GradleException(
-                        "Unable to copy ${child.absolutePath} to ${destination.absolutePath}",
-                        e,
-                    )
-                }
+        if (cacheIdentity != null) {
+            val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
+            val cachedSnapshot = cache.lookup(cacheIdentity, cacheFingerprint.get())
+            if (cachedSnapshot != null) {
+                logger.lifecycle(
+                    "NullAwayAnnotator cache hit for ${cacheIdentity.source} @ ${cacheIdentity.commit}; " +
+                        "skipping project copy and build command"
+                )
+                workRoot.deleteRecursively()
+                workRoot.mkdirs()
+                return
             }
+            logger.lifecycle(
+                "NullAwayAnnotator cache miss for ${cacheIdentity.source} @ ${cacheIdentity.commit}; " +
+                    "running build command"
+            )
         }
+        NullAwayAnnotatorRunner.run(
+            execOperations = execOperations,
+            annotatorJar = jar,
+            buildCommand = command,
+            rootProjectDir = projectRoot,
+            workRoot = workRoot,
+            projectPathFromRoot = projectPathFromRoot.get(),
+            nullableAnnotation = nullableAnnotation.get(),
+            initializer = initializer.get(),
+            suppressRemainingAnnotation = suppressRemainingAnnotation.get(),
+            languageLevel = languageLevel.get(),
+        )
     }
 
     companion object {

@@ -21,10 +21,12 @@ import java.io.File
 object NullAwayNullabilityBackendProvider : NullabilityBackendProvider {
     const val PRIORITY_SOURCE = 400
     const val PRIORITY_LIBRARY = 300
+    const val PRIORITY_DEPENDENCY_SOURCE = 280
     const val PRIORITY_LIBRARY_MODELS = 250
     const val PRIORITY_JAR_INFER = 200
     const val OPTION_FILE = "file"
     const val OPTION_LIBRARY_FILES = "libraryFiles"
+    const val OPTION_DEPENDENCY_SOURCE_FILES = "dependencySourceFiles"
     const val OPTION_LIBRARY_MODEL_FILES = "libraryModelFiles"
     const val OPTION_JAR_INFER = "jarInfer"
     const val OPTION_JAR_INFER_CACHE = "jarInferCache"
@@ -61,6 +63,21 @@ object NullAwayNullabilityBackendProvider : NullabilityBackendProvider {
                     sources += SnapshotFileFactSource(
                         adapter = SnapshotFileAdapter(mapOf(OPTION_FILE to path)),
                         priority = PRIORITY_LIBRARY,
+                    )
+                }
+        }
+
+        val dependencySourceFiles = options[OPTION_DEPENDENCY_SOURCE_FILES]?.trim().orEmpty()
+        if (dependencySourceFiles.isNotEmpty()) {
+            dependencySourceFiles
+                .split(File.pathSeparatorChar)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .sorted()
+                .forEach { path ->
+                    sources += SnapshotFileFactSource(
+                        adapter = SnapshotFileAdapter(mapOf(OPTION_FILE to path)),
+                        priority = PRIORITY_DEPENDENCY_SOURCE,
                     )
                 }
         }

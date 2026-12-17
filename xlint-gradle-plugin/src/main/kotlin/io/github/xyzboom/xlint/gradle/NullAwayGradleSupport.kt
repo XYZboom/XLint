@@ -20,6 +20,7 @@ internal class NullAwayGradleSupport(
     private val annotatorExtension get() = extension.nullAwayAnnotator
     private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
     private var sourceSnapshotTask: TaskProvider<NullAwaySnapshotTask>? = null
+    private var dependencySourceTask: TaskProvider<NullAwayDependencySourcesTask>? = null
 
     override fun configure() {
         annotatorExtension.outputDir.convention(
@@ -33,6 +34,12 @@ internal class NullAwayGradleSupport(
         )
         annotatorExtension.jarInferCacheDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator/jar-infer-cache")
+        )
+        annotatorExtension.cacheDir.convention(
+            project.layout.dir(project.provider { NullAwaySourceCache.defaultRoot().toFile() })
+        )
+        annotatorExtension.dependencySourceSnapshotDir.convention(
+            annotatorExtension.outputDir.dir("dependency-sources")
         )
         val defaultAnnotatedClasses = project.provider {
             val dirs = LinkedHashSet<Any>()
@@ -75,6 +82,15 @@ internal class NullAwayGradleSupport(
             .toString()
             .replace(File.separatorChar, '/')
 
+        val cacheFingerprint = project.provider {
+            NullAwaySourceCacheFingerprints.forProject(
+                extension = annotatorExtension,
+                projectPathFromRoot = relativePathFromRoot,
+                annotatorClasspath = nullAwayAnnotatorClasspath.files,
+                toolClasspath = xlintToolClasspath.files,
+            )
+        }
+
         val nullAwayAnnotate = project.tasks.register(
             "nullAwayAnnotate",
             NullAwayAnnotateTask::class.java,
@@ -90,6 +106,9 @@ internal class NullAwayGradleSupport(
                 task.languageLevel.set(annotatorExtension.languageLevel)
                 task.rootProjectDir.set(project.rootProject.layout.projectDirectory)
                 task.workDir.set(annotatorExtension.outputDir.dir("work"))
+                task.cacheDir.set(annotatorExtension.cacheDir)
+                task.useCache.set(annotatorExtension.useCache)
+                task.cacheFingerprint.set(cacheFingerprint)
                 task.onlyIf { annotatorExtension.enabled.get() }
                 task.outputs.upToDateWhen { false }
             },
@@ -108,8 +127,47 @@ internal class NullAwayGradleSupport(
                 task.projectPathFromRoot.set(relativePathFromRoot)
                 task.workDir.set(annotatorExtension.outputDir.dir("work"))
                 task.outputFile.set(annotatorExtension.snapshotFile)
+                task.cacheDir.set(annotatorExtension.cacheDir)
+                task.useCache.set(annotatorExtension.useCache)
+                task.cacheFingerprint.set(cacheFingerprint)
                 task.onlyIf { annotatorExtension.enabled.get() }
                 task.dependsOn(nullAwayAnnotate)
+            },
+        )
+
+        val collectedDependencies = project.provider {
+            NullAwayDependencyCollector.collect(project)
+        }
+        dependencySourceTask = project.tasks.register(
+            "nullAwayDependencySources",
+            NullAwayDependencySourcesTask::class.java,
+            org.gradle.api.Action { task: NullAwayDependencySourcesTask ->
+                task.group = "verification"
+                task.description =
+                    "Recursively analyzes open-source dependency sources with NullAwayAnnotator and caches snapshots"
+                task.toolClasspath.from(xlintToolClasspath)
+                task.annotatorClasspath.from(nullAwayAnnotatorClasspath)
+                task.compileClasspath.from(collectedDependencies.map { it.compileClasspath })
+                task.sourceEntries.set(collectedDependencies.map { it.sourceEntries })
+                task.binaryEntries.set(collectedDependencies.map { it.binaryEntries })
+                task.nullAwayVersion.set("0.10.10")
+                task.errorProneVersion.set("2.27.0")
+                task.annotatorVersion.set(annotatorExtension.version)
+                task.nullableAnnotation.set(annotatorExtension.nullableAnnotation)
+                task.initializer.set(annotatorExtension.initializer)
+                task.suppressRemainingAnnotation.set(annotatorExtension.suppressRemainingAnnotation)
+                task.languageLevel.set(annotatorExtension.languageLevel)
+                task.gradleExecutable.set(project.provider { NullAwayDependencyCollector.gradleExecutable(project) })
+                task.cacheDir.set(annotatorExtension.cacheDir)
+                task.useCache.set(annotatorExtension.useCache)
+                task.workDir.set(annotatorExtension.outputDir.dir("dependency-work"))
+                task.outputDir.set(annotatorExtension.dependencySourceSnapshotDir)
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        annotatorExtension.dependencySourceAnalysis.get() &&
+                        !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+                }
+                task.outputs.upToDateWhen { false }
             },
         )
 
@@ -135,6 +193,12 @@ internal class NullAwayGradleSupport(
         }
         if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
             sourceSnapshotTask?.let { snapshotTask -> task.configure { it.dependsOn(snapshotTask) } }
+        }
+        if (annotatorExtension.enabled.get() &&
+            annotatorExtension.dependencySourceAnalysis.get() &&
+            !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+        ) {
+            dependencySourceTask?.let { dependencyTask -> task.configure { it.dependsOn(dependencyTask) } }
         }
     }
 
@@ -176,6 +240,22 @@ internal class NullAwayGradleSupport(
                 options[OPTION_LIBRARY_MODEL_FILES] = libraryModelsFile.absolutePath
             }
         }
+        if (annotatorExtension.dependencySourceAnalysis.get() &&
+            !options.containsKey(OPTION_DEPENDENCY_SOURCE_FILES)
+        ) {
+            val dependencyDir = annotatorExtension.dependencySourceSnapshotDir.get().asFile
+            val dependencyFiles = dependencyDir
+                .takeIf { it.isDirectory }
+                ?.listFiles()
+                .orEmpty()
+                .filter { it.isFile && it.extension == "json" }
+                .sortedBy { it.absolutePath }
+            if (dependencyFiles.isNotEmpty()) {
+                options[OPTION_DEPENDENCY_SOURCE_FILES] = dependencyFiles.joinToString(File.pathSeparator) {
+                    it.absolutePath
+                }
+            }
+        }
     }
 
     override fun applyScopeFallback(
@@ -194,6 +274,7 @@ internal class NullAwayGradleSupport(
         const val OPTION_JAR_INFER = "jarInfer"
         const val OPTION_JAR_INFER_CACHE = "jarInferCache"
         const val OPTION_LIBRARY_FILES = "libraryFiles"
+        const val OPTION_DEPENDENCY_SOURCE_FILES = "dependencySourceFiles"
         const val OPTION_LIBRARY_MODEL_FILES = "libraryModelFiles"
         const val SNAPSHOT_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayAnnotatorSnapshotConverter"
