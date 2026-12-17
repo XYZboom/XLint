@@ -10,6 +10,7 @@ import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.processor.IProcessorProvider
 import com.intellij.psi.PsiFile
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ServiceLoader
 
@@ -82,7 +83,13 @@ internal fun resolveIncludedFilePaths(includeFiles: List<String>, sourceRoot: Pa
     return includeFiles.map { raw ->
         val path = Path.of(raw)
         val resolved = if (path.isAbsolute) path else (sourceRoot ?: Path.of("")).resolve(path)
-        resolved.toAbsolutePath().normalize()
+        val normalized = resolved.toAbsolutePath().normalize()
+        if (!Files.isRegularFile(normalized)) {
+            throw IllegalArgumentException(
+                "Included file does not exist or is not a regular file: $raw (resolved to $normalized)"
+            )
+        }
+        normalized
     }.toSet()
 }
 

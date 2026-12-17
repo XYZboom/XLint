@@ -1,27 +1,45 @@
 package io.github.xyzboom.xlint
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 
 class IncludeFilesFilterTest {
     @Test
-    fun resolvesRelativeIncludeFilesAgainstSourceRoot() {
-        val root = Path.of("/tmp/xlint-project")
+    fun resolvesRelativeIncludeFilesAgainstSourceRoot(@TempDir root: Path) {
+        val file = root.resolve("src/main/A.kt")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "")
         assertEquals(
-            setOf(Path.of("/tmp/xlint-project/src/main/A.kt").normalize()),
+            setOf(file.toAbsolutePath().normalize()),
             resolveIncludedFilePaths(listOf("src/main/A.kt"), root),
         )
     }
 
     @Test
-    fun keepsAbsoluteIncludeFiles() {
-        val root = Path.of("/tmp/xlint-project")
+    fun keepsAbsoluteIncludeFiles(@TempDir tempDir: Path) {
+        val root = tempDir.resolve("project")
+        Files.createDirectories(root)
+        val file = tempDir.resolve("elsewhere/B.java")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "")
         assertEquals(
-            setOf(Path.of("/tmp/elsewhere/B.java").normalize()),
-            resolveIncludedFilePaths(listOf("/tmp/elsewhere/B.java"), root),
+            setOf(file.toAbsolutePath().normalize()),
+            resolveIncludedFilePaths(listOf(file.toString()), root),
         )
+    }
+
+    @Test
+    fun rejectsMissingIncludeFiles(@TempDir root: Path) {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            resolveIncludedFilePaths(listOf("missing.kt"), root)
+        }
+        assertTrue(error.message!!.contains("missing.kt"))
+        assertTrue(error.message!!.contains("does not exist"))
     }
 
     @Test
