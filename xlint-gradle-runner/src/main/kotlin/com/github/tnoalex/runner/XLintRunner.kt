@@ -87,6 +87,7 @@ object XLintRunner {
             formatterSpec = formatterSpec,
             launchEnvironment = com.github.tnoalex.foundation.LaunchEnvironment.CLI,
             debugSpec = DebugSpec(),
+            includeFiles = config.includeFiles,
         )
 
         val compiler = StandaloneCompilerEnvironmentContext(compilerSpec, roots.drop(1))

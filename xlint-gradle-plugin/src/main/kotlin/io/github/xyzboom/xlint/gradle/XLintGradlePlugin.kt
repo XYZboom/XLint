@@ -152,12 +152,25 @@ class XLintGradlePlugin : Plugin<Project> {
             .map { it.absolutePath }
             .distinct()
 
+        val includeFiles = extension.includeFiles.get().map { raw ->
+            val path = Path.of(raw)
+            val resolved = if (path.isAbsolute) path else project.projectDir.toPath().resolve(path)
+            val normalized = resolved.toAbsolutePath().normalize()
+            if (!Files.isRegularFile(normalized)) {
+                throw GradleException(
+                    "Included file does not exist or is not a regular file: $raw (resolved to $normalized)"
+                )
+            }
+            normalized.toString()
+        }
+
         val config = XLintGradleRunConfig(
             sourcePaths = sourceDirs.map { it.absolutePath },
             sourcePathPrefix = sourceRoot.absolutePath,
             majorLang = majorLanguage,
             withLang = if (hasKotlin && hasJava) "java" else null,
             sourcePath = sourceDirs.first().absolutePath,
+            includeFiles = includeFiles,
             classpath = classpath,
             jdkHome = extension.jdkHome.orNull,
             languageVersion = extension.kotlinVersion.get(),

@@ -13,6 +13,7 @@ data class XLintRunConfig(
     val majorLang: String = "kotlin",
     val withLang: String? = null,
     val sourcePath: String = "",
+    val includeFiles: List<String> = emptyList(),
     val classpath: List<String> = emptyList(),
     val jdkHome: String? = null,
     val languageVersion: String = "2.3",

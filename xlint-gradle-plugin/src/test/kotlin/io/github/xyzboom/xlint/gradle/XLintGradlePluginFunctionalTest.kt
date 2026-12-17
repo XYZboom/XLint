@@ -260,4 +260,147 @@ class XLintGradlePluginFunctionalTest {
             "no report directory should be created unless jsonReport is enabled",
         )
     }
+
+    @Test
+    fun xlintCheckAnalyzesOnlyIncludedFiles() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-plugin-include-files-sample"
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        File(projectDir, "build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java")
+                id("io.github.xyzboom.xlint")
+            }
+
+            repositories {
+                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+            }
+
+            xlint {
+                includeFiles.add("src/main/kotlin/UsageA.kt")
+                confidenceLevel.set("EXTREMELY_LOW")
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/java/sample/JavaLib.java").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package sample;
+
+                public class JavaLib {
+                    public String getName() {
+                        return "fixture";
+                    }
+                }
+                """.trimIndent()
+            )
+        }
+        for (name in listOf("UsageA", "UsageB")) {
+            File(projectDir, "src/main/kotlin/$name.kt").apply {
+                parentFile.mkdirs()
+                writeText(
+                    """
+                    import sample.JavaLib
+
+                    fun read$name(lib: JavaLib): String = lib.name!!
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("UsageA.kt"),
+            "included file diagnostics should be printed",
+        )
+        assertTrue(
+            !result.output.contains("UsageB.kt"),
+            "non-included file diagnostics must be suppressed",
+        )
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Platform Type"),
+            "the included file issue should be reported",
+        )
+    }
+
+    @Test
+    fun xlintCheckFailsWhenIncludedFileDoesNotExist() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-plugin-missing-include-file-sample"
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        File(projectDir, "build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java")
+                id("io.github.xyzboom.xlint")
+            }
+
+            repositories {
+                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+            }
+
+            xlint {
+                includeFiles.add("src/main/kotlin/Missing.kt")
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText("fun usage() = Unit")
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--stacktrace")
+            .buildAndFail()
+
+        assertTrue(
+            result.output.contains("Included file does not exist or is not a regular file"),
+            "missing include file should fail with a clear error",
+        )
+        assertTrue(result.output.contains("src/main/kotlin/Missing.kt"))
+    }
+
+    private fun publishRunnerRepo(projectDir: File): File {
+        val runnerShadowJar = System.getProperty("xlint.runner.shadowJar")
+            ?: error("xlint.runner.shadowJar system property is missing")
+        val runnerVersion = "1.0-SNAPSHOT"
+        val repoDir = File(projectDir, "repo")
+        val artifactDir = File(
+            repoDir,
+            "com/github/tnoalex/xlint-gradle-runner/$runnerVersion",
+        ).apply { mkdirs() }
+        File(runnerShadowJar).copyTo(
+            File(artifactDir, "xlint-gradle-runner-$runnerVersion.jar"),
+            overwrite = true,
+        )
+        File(artifactDir, "xlint-gradle-runner-$runnerVersion.pom").writeText(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.github.tnoalex</groupId>
+              <artifactId>xlint-gradle-runner</artifactId>
+              <version>$runnerVersion</version>
+              <packaging>jar</packaging>
+            </project>
+            """.trimIndent()
+        )
+        return repoDir
+    }
 }

@@ -206,6 +206,10 @@ xlint {
     toolVersion.set("1.0-SNAPSHOT") // optional; defaults to the plugin version
     sourceSet.set("main")
 
+    // Optional allow-list of source files to analyze. Relative paths resolve
+    // against the project directory; when empty all source-set files are analyzed.
+    // includeFiles.add("src/main/kotlin/com/example/Foo.kt")
+
     // Console diagnostics are enabled by default; report files are opt-in.
     // report {
     //     json.set(true)
@@ -238,9 +242,9 @@ plugins resolve the artifact coordinates from repositories.
 ./gradlew xlintCheck
 ```
 
-Other extension properties include `toolVersion` (runner dependency version), `nullabilityBackend`
-(global backend id), `confidenceLevel`, `severityLevel`, `jdkHome`, `kotlinVersion`, `apiVersion`, and
-`jvmTarget`.
+Other extension properties include `toolVersion` (runner dependency version), `includeFiles`
+(optional allow-list of source files), `nullabilityBackend` (global backend id), `confidenceLevel`,
+`severityLevel`, `jdkHome`, `kotlinVersion`, `apiVersion`, and `jvmTarget`.
 
 `report` configures console diagnostics and report files. Console diagnostics are enabled by default and print one line per issue:
 
