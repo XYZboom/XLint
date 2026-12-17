@@ -248,7 +248,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             "rootProject.name = 'xlint-nullaway-source-harness'\n"
         )
         File(staging, "gradle.properties").writeText(
-            "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m\n"
+            "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m\n"
         )
         File(staging, "build.gradle").writeText(
             """
@@ -283,6 +283,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
             tasks.withType(JavaCompile).configureEach {
                 options.errorprone {
+                    disableAllChecks = true
                     check('NullAway', net.ltgt.gradle.errorprone.CheckSeverity.WARN)
                     check('AnnotatorScanner', net.ltgt.gradle.errorprone.CheckSeverity.ERROR)
                     option('NullAway:AnnotatedPackages', ${groovyString(annotatedPackages)})
