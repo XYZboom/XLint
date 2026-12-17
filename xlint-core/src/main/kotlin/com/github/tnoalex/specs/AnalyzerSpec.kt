@@ -15,5 +15,6 @@ data class AnalyzerSpec(
     val formatterSpec: FormatterSpec,
     val launchEnvironment: LaunchEnvironment,
     val debugSpec: DebugSpec,
+    val includeFiles: List<String> = emptyList(),
     val exceptionHandler: ((Thread, Throwable) -> Unit)? = null
 )

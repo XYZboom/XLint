@@ -154,6 +154,13 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             "Enable XLint that has not been fully migrated. (experimental)"
         }
 
+    private val includeFiles by option(
+        "-if",
+        "--include-file",
+        help = "Only analyze the specified source file(s). Repeat for multiple files. " +
+                "Relative paths are resolved against the source path; all project files remain available for resolution."
+    ).multiple()
+
     private val nullabilityBackends by option(
         "-nb",
         "--nullability-backend",
