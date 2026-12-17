@@ -5,6 +5,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
@@ -46,6 +47,14 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
     /** Coordinates without a resolvable sources JAR (bytecode fallback). */
     @get:Input
     abstract val binaryEntries: ListProperty<String>
+
+    /**
+     * Coordinate -> path-separator-joined JARs in that dependency's own
+     * transitive dependency closure. Each dependency is compiled against only
+     * its closure, never the union of every project's classpath.
+     */
+    @get:Input
+    abstract val dependencyClasspaths: MapProperty<String, String>
 
     @get:Input
     abstract val nullAwayVersion: Property<String>
@@ -107,9 +116,14 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         }
         val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
         val jarFile = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
-        val compileFiles = compileClasspath.files.filter { it.isFile && it.extension == "jar" }
-            .sortedBy { it.absolutePath }
+        val classpaths = if (dependencyClasspaths.isPresent) dependencyClasspaths.get() else emptyMap()
         for ((coordinate, sourceJar) in entries) {
+            val compileFiles = classpaths[coordinate]
+                .orEmpty()
+                .split(File.pathSeparator)
+                .map(::File)
+                .filter { it.isFile && it.extension == "jar" }
+                .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
             val fingerprint = fingerprint(coordinate, sourceJar, compileFiles)
             val target = File(outputRoot, safeName(coordinate) + ".json")

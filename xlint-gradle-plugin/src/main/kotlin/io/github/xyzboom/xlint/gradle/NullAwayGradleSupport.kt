@@ -150,6 +150,11 @@ internal class NullAwayGradleSupport(
                 task.compileClasspath.from(collectedDependencies.map { it.compileClasspath })
                 task.sourceEntries.set(collectedDependencies.map { it.sourceEntries })
                 task.binaryEntries.set(collectedDependencies.map { it.binaryEntries })
+                task.dependencyClasspaths.set(collectedDependencies.map { collected ->
+                    collected.dependencyClasspaths.mapValues { (_, files) ->
+                        files.joinToString(File.pathSeparator) { it.absolutePath }
+                    }
+                })
                 task.nullAwayVersion.set("0.10.10")
                 task.errorProneVersion.set("2.27.0")
                 task.annotatorVersion.set(annotatorExtension.version)

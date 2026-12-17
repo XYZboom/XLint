@@ -1,9 +1,11 @@
 package io.github.xyzboom.xlint.gradle
 
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.jvm.JvmLibrary
 import org.gradle.language.base.artifact.SourcesArtifact
 import java.io.File
@@ -12,39 +14,44 @@ internal data class CollectedDependencySources(
     val sourceEntries: List<String>,
     val binaryEntries: List<String>,
     val compileClasspath: Set<File>,
+    /** Coordinate -> the dependency's own transitive dependency jars (never the whole build classpath). */
+    val dependencyClasspaths: Map<String, List<File>>,
 )
 
 /**
  * Collects the resolved dependency graph (including transitive dependencies)
  * from all analyzable projects. A dependency is considered open-source when a
  * `sources` JAR can be resolved from the configured repositories.
+ *
+ * Only external module dependencies are dependency sources; project modules are
+ * traversed to discover their external dependencies but are not analyzed here.
+ * `compileOnly`-only artifacts are excluded: they are build-time tooling, not
+ * project dependencies whose nullability facts should be inferred.
  */
 internal object NullAwayDependencyCollector {
     fun collect(project: Project): CollectedDependencySources {
         val components = LinkedHashMap<String, ComponentIdentifier>()
-        val classpath = LinkedHashSet<File>()
-        val configurations = project.allprojects.flatMap { candidate ->
-            candidate.configurations.filter { configuration ->
+        val dependencyClasspaths = LinkedHashMap<String, MutableSet<File>>()
+
+        for (candidate in project.allprojects) {
+            val compileOnlyKeys = compileOnlyKeys(candidate)
+            val configurations = candidate.configurations.filter { configuration ->
                 configuration.name == "compileClasspath" || configuration.name == "runtimeClasspath"
             }
-        }
-        for (configuration in configurations) {
-            try {
-                classpath += configuration.resolve()
-            } catch (_: Exception) {
-                // A non-resolvable configuration must not break analysis of
-                // other projects in the build.
-            }
-            try {
-                configuration.incoming.resolutionResult.allComponents.forEach { component ->
-                    val id = component.id as? ModuleComponentIdentifier ?: return@forEach
-                    components.putIfAbsent("${id.group}:${id.module}:${id.version}", component.id)
+            for (configuration in configurations) {
+                val graph = resolveGraph(configuration) ?: continue
+                val excludedKeys = if (configuration.name == "compileClasspath") compileOnlyKeys else emptySet()
+                val reachableModules = graph.reachableModules(excludedKeys)
+                for (componentId in reachableModules) {
+                    val moduleId = componentId as? ModuleComponentIdentifier ?: continue
+                    val coordinate = "${moduleId.group}:${moduleId.module}:${moduleId.version}"
+                    components.putIfAbsent(coordinate, componentId)
+                    val files = graph.transitiveFiles(componentId, excludedKeys)
+                    dependencyClasspaths.getOrPut(coordinate) { linkedSetOf() }.addAll(files)
                 }
-            } catch (_: Exception) {
-                // Ignore unresolved configuration graphs; unresolved binary
-                // jars still go through the normal classpath fallback.
             }
         }
+
         val sourceEntries = ArrayList<String>()
         val binaryEntries = ArrayList<String>()
         for ((coordinate, componentId) in components.entries.sortedBy { it.key }) {
@@ -55,7 +62,116 @@ internal object NullAwayDependencyCollector {
                 binaryEntries += coordinate
             }
         }
-        return CollectedDependencySources(sourceEntries, binaryEntries, classpath)
+        val classpaths = dependencyClasspaths.mapValues { (_, files) ->
+            files.filter { it.isFile }.sortedBy { it.absolutePath }.toList()
+        }
+        return CollectedDependencySources(
+            sourceEntries = sourceEntries,
+            binaryEntries = binaryEntries,
+            compileClasspath = classpaths.values.flatten().toSet(),
+            dependencyClasspaths = classpaths,
+        )
+    }
+
+    private data class ResolvedGraph(
+        val directDependencies: Map<ComponentIdentifier, Set<ComponentIdentifier>>,
+        val artifactFiles: Map<ComponentIdentifier, Set<File>>,
+    ) {
+        fun reachableModules(excludedKeys: Set<String>): Set<ComponentIdentifier> {
+            val result = LinkedHashSet<ComponentIdentifier>()
+            val visited = LinkedHashSet<ComponentIdentifier>()
+            val stack = ArrayDeque<ComponentIdentifier>()
+            stack.add(rootId)
+            while (stack.isNotEmpty()) {
+                val current = stack.removeLast()
+                if (!visited.add(current)) continue
+                if (isExcluded(current, excludedKeys)) continue
+                if (current is ModuleComponentIdentifier) result.add(current)
+                for (dependency in directDependencies[current].orEmpty()) {
+                    if (isExcluded(dependency, excludedKeys)) continue
+                    stack.add(dependency)
+                }
+            }
+            return result
+        }
+
+        fun transitiveFiles(componentId: ComponentIdentifier, excludedKeys: Set<String>): Set<File> {
+            val result = LinkedHashSet<File>()
+            val visited = LinkedHashSet<ComponentIdentifier>()
+            val stack = ArrayDeque<ComponentIdentifier>()
+            for (dependency in directDependencies[componentId].orEmpty()) {
+                stack.add(dependency)
+            }
+            while (stack.isNotEmpty()) {
+                val current = stack.removeLast()
+                if (!visited.add(current)) continue
+                if (isExcluded(current, excludedKeys)) continue
+                result.addAll(artifactFiles[current].orEmpty())
+                for (dependency in directDependencies[current].orEmpty()) {
+                    if (!isExcluded(dependency, excludedKeys)) stack.add(dependency)
+                }
+            }
+            return result
+        }
+
+        private fun isExcluded(id: ComponentIdentifier, excludedKeys: Set<String>): Boolean {
+            if (excludedKeys.isEmpty()) return false
+            val module = id as? ModuleComponentIdentifier ?: return false
+            return "${module.group}:${module.module}" in excludedKeys
+        }
+    }
+
+    private fun resolveGraph(configuration: Configuration): ResolvedGraph? = try {
+        val root = configuration.incoming.resolutionResult.root
+        val directDependencies = LinkedHashMap<ComponentIdentifier, MutableSet<ComponentIdentifier>>()
+        val visited = LinkedHashSet<ComponentIdentifier>()
+        val stack = ArrayDeque<ResolvedComponentResult>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val current = stack.removeLast()
+            if (!visited.add(current.id)) continue
+            val dependencies = directDependencies.getOrPut(current.id) { linkedSetOf() }
+            for (dependency in current.dependencies) {
+                val resolved = dependency as? ResolvedDependencyResult ?: continue
+                // A BOM/platform constraint is not a dependency: following it
+                // would make every BOM member look like a dependency of every
+                // member (e.g. jackson-core -> jackson-databind).
+                if (resolved.isConstraint) continue
+                val selected = resolved.selected
+                dependencies.add(selected.id)
+                stack.add(selected)
+            }
+        }
+        val artifactFiles = LinkedHashMap<ComponentIdentifier, MutableSet<File>>()
+        val artifacts = configuration.incoming.artifactView { view ->
+            view.lenient(true)
+        }.artifacts
+        for (artifact in artifacts.artifacts) {
+            val file = artifact.file
+            if (file.isFile) {
+                artifactFiles.getOrPut(artifact.id.componentIdentifier) { linkedSetOf() }.add(file)
+            }
+        }
+        ResolvedGraph(
+            directDependencies = directDependencies.mapValues { (_, values) -> values.toSet() },
+            artifactFiles = artifactFiles.mapValues { (_, values) -> values.toSet() },
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun compileOnlyKeys(project: Project): Set<String> {
+        val configurations = project.configurations.filter { configuration ->
+            configuration.name == "compileOnly" || configuration.name.endsWith("CompileOnly")
+        }
+        return configurations.flatMap { configuration ->
+            configuration.allDependencies.filterIsInstance<org.gradle.api.artifacts.ModuleDependency>()
+                .mapNotNull { dependency ->
+                    val group = dependency.group ?: return@mapNotNull null
+                    val name = dependency.name
+                    "$group:$name"
+                }
+        }.toSet()
     }
 
     private fun resolveSourceJar(project: Project, componentId: ComponentIdentifier): File? = try {
