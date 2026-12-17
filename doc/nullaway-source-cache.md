@@ -157,7 +157,7 @@ source-set configurations are not traversed; resolution failures degrade to bina
    - unpack only `.java` sources (skip `module-info.java`, reject path traversal);
    - derive `NullAway:AnnotatedPackages` from package declarations;
    - write a disposable Gradle harness project (`java` + Error Prone plugin, NullAway 0.10.10,
-     AnnotatorScanner 1.3.15, Error Prone core 2.27.0, jsr305), with all project binary jars on
+     AnnotatorScanner 1.3.19, Error Prone core 2.27.0, jsr305), with all project binary jars on
      the compile classpath except the dependency's own binary jar;
    - run `NullAwayAnnotatorRunner` on the harness (same runner used by project analysis);
    - convert `build/classes/java/main` with `NullAwayAnnotatorSnapshotConverter` and

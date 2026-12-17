@@ -178,6 +178,12 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         Files.createDirectories(File(staging, "src/main/java").toPath())
 
         val packages = LinkedHashSet<String>()
+        if (containsKotlinSources(sourceJar)) {
+            throw GradleException(
+                "source JAR contains Kotlin sources; Java-only NullAwayAnnotator cannot analyze " +
+                    "Kotlin or mixed Kotlin/Java dependencies"
+            )
+        }
         unpackJavaSources(sourceJar, File(staging, "src/main/java"), packages)
         if (packages.isEmpty() && File(staging, "src/main/java").walkTopDown().none { it.isFile && it.name.endsWith(".java") }) {
             throw GradleException("source JAR contains no Java source files")
@@ -295,6 +301,17 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             }
             """.trimIndent() + "\n"
         )
+    }
+
+    private fun containsKotlinSources(sourceJar: File): Boolean = ZipFile(sourceJar).use { zip ->
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            if (!entry.isDirectory && (entry.name.endsWith(".kt") || entry.name.endsWith(".kts"))) {
+                return@use true
+            }
+        }
+        false
     }
 
     private fun unpackJavaSources(sourceJar: File, sourceRoot: File, packages: MutableSet<String>) {

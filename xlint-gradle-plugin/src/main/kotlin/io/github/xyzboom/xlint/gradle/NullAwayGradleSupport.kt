@@ -67,6 +67,18 @@ internal class NullAwayGradleSupport(
             isCanBeConsumed = false
             isCanBeResolved = true
             isTransitive = false
+            attributes(org.gradle.api.Action { attrs ->
+                // annotator-core >= 1.3.16 publishes both external and shadowed
+                // variants. The runner launches the fat jar with `java -jar`, so
+                // select the shadowed runtime variant explicitly.
+                attrs.attribute(
+                    org.gradle.api.attributes.Bundling.BUNDLING_ATTRIBUTE,
+                    project.objects.named(
+                        org.gradle.api.attributes.Bundling::class.java,
+                        org.gradle.api.attributes.Bundling.SHADOWED,
+                    ),
+                )
+            })
             defaultDependencies(org.gradle.api.Action { dependencies ->
                 dependencies.add(
                     project.dependencies.create(
