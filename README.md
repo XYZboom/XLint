@@ -319,6 +319,12 @@ three tasks for the full pipeline:
   `DefaultLibraryModels` and JSpecify JDK models (`jspecify-jdk.astubx`). It is enabled by default
   via `nullAwayAnnotator.libraryModels` and is attached automatically to the `nullaway` backend;
   `xlintCheck` depends on it whenever the backend uses `nullaway`.
+- `nullAwayDependencySources`: recursively walks the resolved project dependency graph. If a
+  dependency has a resolvable `sources` JAR, it unpacks and analyzes that source with
+  NullAwayAnnotator; if no source JAR is available (e.g. a proprietary binary dependency), that
+  dependency is left to the existing bytecode `jarInfer` fallback. This task is enabled by default
+  via `nullAwayAnnotator.dependencySourceAnalysis` and its snapshots are attached automatically
+  when the `nullaway` backend is used.
 
 The target project's JavaCompile tasks must be configured with NullAway (>= 0.10.10) and
 AnnotatorScanner (>= 1.3.6), with their config files under the fixed paths
@@ -351,17 +357,21 @@ and `xlintCheck` automatically depends on `nullAwaySnapshot` when `nullaway` is 
 `languageLevel`, `outputDir`, `snapshotFile`, `classesDirs` (defaults to all `main` source-set
 Java class directories in the build; class directories outside the project root are used as-is),
 `jarInfer` (default `true`), `jarInferCacheDir`, `libraryModels` (default `true`),
-`libraryModelsSnapshotFile` (default `build/nullaway-annotator/library-models.json`), and
-`librarySnapshots` (additional user-provided snapshots).
+`libraryModelsSnapshotFile` (default `build/nullaway-annotator/library-models.json`),
+`librarySnapshots` (additional user-provided snapshots), `cacheDir` (default
+`~/.xlint/nullaway-source-models`, resolved from `user.home` so it is cross-platform), `useCache`
+(default `true`), `dependencySourceAnalysis` (default `true`), and `dependencySourceSnapshotDir`
+(default `build/nullaway-annotator/dependency-sources`).
 The file format is the `NullabilitySnapshot` JSON shown in
 [the XAP specification](doc/analysis_protocol.md#snapshot-files).
 
 The Gradle-only `nullaway` backend composes multiple fact sources into one model with deterministic
 priority: the project source snapshot (400), optional `librarySnapshots` files for user-provided
-JDK/library models or JetBrains external annotations (300), automatic `libraryModels` facts (250),
-and classpath JAR/AAR facts from the existing JarInfer service (`jarInfer`, 200). Explicit
-`backendOptions` values (`libraryFiles`, `libraryModelFiles`, `jarInfer`) override the
-`xlint.nullAwayAnnotator` defaults. When a Gradle external analyzer selects `nullaway` for the
+JDK/library models or JetBrains external annotations (300), analyzed open-source dependency source
+snapshots (`dependencySourceFiles`, 280), automatic `libraryModels` facts (250), and classpath
+JAR/AAR facts from the existing JarInfer service (`jarInfer`, 200). Explicit
+`backendOptions` values (`libraryFiles`, `dependencySourceFiles`, `libraryModelFiles`, `jarInfer`)
+override the `xlint.nullAwayAnnotator` defaults. When a Gradle external analyzer selects `nullaway` for the
 `source` scope and no `jar` backend was configured explicitly, the plugin uses the same composite
 `nullaway` backend for the `jar` scope as well. Set `jarInfer.set(false)` to disable classpath JAR
 analysis, or configure an explicit `jar` backend to override it. If both the
@@ -375,6 +385,43 @@ invalid values are reported as warnings and ignored, and valid `unknown` facts a
 omitted. All unmatched declarations remain `UNKNOWN` and keep XLint's platform-type fallback.
 `SnapshotFileAdapter` is a reusable adapter; NullAwayAnnotator is the current backend using it, and
 Checker Framework WPI or other tools can provide their own adapter/backend as needed.
+
+#### Source snapshot cache and recursive dependency sources
+
+The Gradle `nullaway` pipeline caches source-analysis snapshots under
+`~/.xlint/nullaway-source-models` by default (resolved from the JVM `user.home` property, not a
+literal `~`, so it works on Linux, macOS and Windows). The cache is shared by the project source
+snapshot and dependency source snapshots; the location can be overridden with
+`nullAwayAnnotator.cacheDir` and disabled with `useCache.set(false)`.
+
+Cache keys are immutable source identities:
+
+- local git project/dependency: canonical repository path + `git rev-parse HEAD`;
+- remote git source: normalized repository URL + resolved commit SHA;
+- Maven source JAR: `group:artifact:version:sources` + source JAR SHA-256.
+
+The cache also records an analyzer/JDK/configuration/classpath fingerprint; changing it invalidates
+the entry. Cache writes are atomic, corrupt or partial entries are treated as misses, and no
+credentials are stored. Local source trees with uncommitted changes bypass the cache instead of
+producing a key that only records the commit.
+
+On a cache hit, `nullAwayAnnotate` skips copying the project and running the nested build command,
+and `nullAwaySnapshot` copies the cached snapshot instead of reconverting classes. On a cache miss,
+the first run compiles and analyzes the source; subsequent starts with the same source commit and
+configuration reuse the cached snapshot without recompiling. The same behavior applies per
+dependency source in `nullAwayDependencySources`.
+
+For dependencies, the plugin resolves the project's compile/runtime dependency graph recursively
+(including transitive dependencies). A dependency with a resolvable `sources` JAR is treated as
+open-source and analyzed in a disposable generated Gradle harness; a dependency without a sources
+JAR is logged as a bytecode fallback and remains covered by `jarInfer`. The first recursive run can
+be slow because every open-source dependency source is compiled and analyzed; start with a small
+project to validate, and disable the feature with `nullAwayAnnotator.dependencySourceAnalysis.set(false)`
+if needed. This cache is currently part of the Gradle plugin only; the `nullaway` backend remains
+Gradle-only and is not available from the CLI, and no Maven plugin integration exists yet.
+
+See [doc/nullaway-source-cache.md](doc/nullaway-source-cache.md) for the developer design and
+implementation details.
 
 ### JarInfer backend
 
