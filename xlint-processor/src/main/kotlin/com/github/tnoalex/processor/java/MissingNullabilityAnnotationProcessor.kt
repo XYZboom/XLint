@@ -9,8 +9,12 @@ import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.JavaRecursiveElementVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypes
@@ -140,9 +144,9 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
         private fun isNullMarkedAnnotation(annotation: PsiAnnotation): Boolean =
             annotationQualifiedName(annotation) in NULL_MARKED_ANNOTATIONS
 
-        private fun PsiMethod.isInNullMarkedScope(): Boolean {
+        private fun PsiModifierListOwner.isInNullMarkedScope(): Boolean {
             if (annotations.any(::isNullMarkedAnnotation)) return true
-            var currentClass: PsiClass? = containingClass
+            var currentClass: PsiClass? = (this as? PsiMember)?.containingClass
             while (currentClass != null) {
                 if (currentClass.annotations.any(::isNullMarkedAnnotation)) return true
                 currentClass = currentClass.containingClass
@@ -152,6 +156,16 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
 
         private fun PsiType.requiresNullabilityAnnotation(): Boolean =
             this !is PsiPrimitiveType && this != PsiTypes.voidType()
+
+        private fun PsiField.hasMissingNullabilityAnnotation(): Boolean {
+            if (this is PsiEnumConstant) return false
+            if (isInNullMarkedScope()) return false
+            val fieldType = type
+            if (!fieldType.requiresNullabilityAnnotation()) return false
+            val annotated = annotations.any(::isNullabilityAnnotation) ||
+                fieldType.annotations.any(::isNullabilityAnnotation)
+            return !annotated
+        }
 
         private fun PsiMethod.hasMissingNullabilityAnnotation(): Boolean {
             if (isInNullMarkedScope()) return false
@@ -189,6 +203,20 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                     )
                 }
                 super.visitMethod(method)
+            }
+
+            override fun visitField(field: PsiField) {
+                if (field.hasMissingNullabilityAnnotation()) {
+                    context.reportIssue(
+                        MissingNullabilityAnnotationIssue(
+                            file.filePath,
+                            field.containingClass?.qualifiedName,
+                            field.name,
+                            field.startLine
+                        )
+                    )
+                }
+                super.visitField(field)
             }
         })
     }

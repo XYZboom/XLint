@@ -4,13 +4,13 @@
 // FILE: org/jetbrains/annotations/NotNull.java
 package org.jetbrains.annotations;
 import java.lang.annotation.*;
-@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.TYPE_USE})
+@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.CLASS)
 public @interface NotNull {}
 // FILE: org/jetbrains/annotations/Nullable.java
 package org.jetbrains.annotations;
 import java.lang.annotation.*;
-@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.TYPE_USE})
+@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.CLASS)
 public @interface Nullable {}
 // FILE: javax/annotation/CheckForNull.java
@@ -134,6 +134,21 @@ public class Example {
     public String customNullableReturn() {
         return "";
     }
+
+    public String missingField; // EXPECT: 10
+
+    @Nullable
+    public String annotatedField;
+
+    @Nullable
+    public List<String> annotatedListField;
+
+    public List<String> missingListField; // EXPECT: 11
+
+    public int primitiveField;
+
+    @org.jspecify.annotations.Nullable
+    public String jspecifyField;
 }
 // FILE: demo/MarkedExample.java
 package demo;
@@ -142,12 +157,21 @@ import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 class MarkedExample {
+    public String defaultNonNullField;
+
     public String defaultNonNull() { // OK: @NullMarked supplies default nullability
         return "";
     }
 
     public void defaultParam(String value) { // OK
     }
+}
+// FILE: demo/EnumExample.java
+package demo;
+
+enum EnumExample {
+    VALUE,
+    OTHER
 }
 // FILE: demo/UnresolvedAnnotationExample.java
 package demo;
@@ -215,3 +239,13 @@ class UnmarkedExample {
 //     - demo/UnresolvedAnnotationExample.java
 //   classFqName: demo.UnresolvedAnnotationExample
 //   functionName: missing
+// 10: MissingNullabilityAnnotationIssue
+//   affectedFiles:
+//     - demo/Example.java
+//   classFqName: demo.Example
+//   functionName: missingField
+// 11: MissingNullabilityAnnotationIssue
+//   affectedFiles:
+//     - demo/Example.java
+//   classFqName: demo.Example
+//   functionName: missingListField
