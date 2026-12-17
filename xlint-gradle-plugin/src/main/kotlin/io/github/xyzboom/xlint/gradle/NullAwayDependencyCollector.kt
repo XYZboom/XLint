@@ -74,6 +74,7 @@ internal object NullAwayDependencyCollector {
     }
 
     private data class ResolvedGraph(
+        val rootId: ComponentIdentifier,
         val directDependencies: Map<ComponentIdentifier, Set<ComponentIdentifier>>,
         val artifactFiles: Map<ComponentIdentifier, Set<File>>,
     ) {
@@ -153,6 +154,7 @@ internal object NullAwayDependencyCollector {
             }
         }
         ResolvedGraph(
+            rootId = root.id,
             directDependencies = directDependencies.mapValues { (_, values) -> values.toSet() },
             artifactFiles = artifactFiles.mapValues { (_, values) -> values.toSet() },
         )

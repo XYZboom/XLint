@@ -247,6 +247,9 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         File(staging, "settings.gradle").writeText(
             "rootProject.name = 'xlint-nullaway-source-harness'\n"
         )
+        File(staging, "gradle.properties").writeText(
+            "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m\n"
+        )
         File(staging, "build.gradle").writeText(
             """
             plugins {
