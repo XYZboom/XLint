@@ -202,6 +202,12 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             if (prevSibling.elementType != KtTokens.DOT) return
             val callerExpr = prevSibling.prevSibling ?: return
             if (callerExpr !is KtExpression) return
+            var unwrappedCaller: KtExpression = callerExpr
+            while (unwrappedCaller is KtParenthesizedExpression) {
+                unwrappedCaller = unwrappedCaller.expression ?: return
+            }
+            // A non-null assertion asserts the receiver is non-null; calling a member on it is safe.
+            if (unwrappedCaller is KtPostfixExpression && unwrappedCaller.operationToken == KtTokens.EXCLEXCL) return
             analyze {
                 val callerType = callerExpr.expressionType ?: return@analyze
                 val inferred = nullabilityOf(context, callerExpr)
