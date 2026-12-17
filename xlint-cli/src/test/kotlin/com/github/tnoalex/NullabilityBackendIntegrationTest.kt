@@ -44,6 +44,50 @@ class NullabilityBackendIntegrationTest {
     }
 
     @Test
+    fun nonNullReturnAnswerPropagatesThroughKotlinInitializers() {
+        val method = Subject.JavaMethod(
+            owner = "initializerNullability/JavaProvider",
+            name = "value",
+            descriptor = "()Ljava/lang/String;",
+        )
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NONNULL))
+        runWithCompilerEnv("resources@initializerNullability", backend) { env ->
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            assertTrue(collectIssues<UncertainNullablePlatformExpressionUsageIssue>(this).isEmpty())
+            assertTrue(
+                collectIssues<com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformCallerIssue>(this)
+                    .isEmpty()
+            )
+            assertTrue(
+                collectIssues<com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformTypeInPropertyIssue>(this)
+                    .isEmpty()
+            )
+        }
+    }
+
+    @Test
+    fun nullableAndMutableInitializersDoNotInheritNonNullFacts() {
+        val method = Subject.JavaMethod(
+            owner = "initializerNullabilityNegative/JavaProvider",
+            name = "value",
+            descriptor = "()Ljava/lang/String;",
+        )
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NONNULL))
+        runWithCompilerEnv("resources@initializerNullabilityNegative", backend) { env ->
+            confidenceLevel = com.github.tnoalex.issues.ConfidenceLevel.EXTREMELY_LOW
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            val assertions = collectIssues<NonNullAssertionOnNullableTypeIssue>(this)
+            assertEquals(2, assertions.size)
+            assertTrue(assertions.any { it.content?.contains("nullable!!") == true })
+            assertTrue(assertions.any { it.content?.contains("mutable!!") == true })
+            val platformAssertions = collectIssues<NonNullAssertionOnPlatformTypeIssue>(this)
+            assertTrue(platformAssertions.any { it.content?.contains("mutablePlatform!!") == true })
+        }
+    }
+
+    @Test
     fun nullableParameterAnswerSuppressesNullablePassedToPlatformParamIssue() {
         val method = Subject.JavaMethod(owner = "A", name = "func1", descriptor = "(LA;)V")
         val backend = StubBackend(mapOf((method to Element.Parameter(0)) to JavaNullability.NULLABLE))

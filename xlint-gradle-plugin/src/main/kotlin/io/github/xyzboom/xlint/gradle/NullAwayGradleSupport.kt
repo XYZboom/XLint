@@ -1,8 +1,10 @@
 package io.github.xyzboom.xlint.gradle
 
 import org.gradle.api.Project
+import org.gradle.api.Task
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.TaskProvider
 import java.io.File
 
 /**
@@ -16,6 +18,7 @@ internal class NullAwayGradleSupport(
     private val xlintToolClasspath: Configuration,
 ) : AnalyzerSupport {
     private val annotatorExtension get() = extension.nullAwayAnnotator
+    private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
 
     override fun configure() {
         annotatorExtension.outputDir.convention(
@@ -23,6 +26,9 @@ internal class NullAwayGradleSupport(
         )
         annotatorExtension.snapshotFile.convention(
             annotatorExtension.outputDir.file("snapshot.json")
+        )
+        annotatorExtension.libraryModelsSnapshotFile.convention(
+            annotatorExtension.outputDir.file("library-models.json")
         )
         annotatorExtension.jarInferCacheDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator/jar-infer-cache")
@@ -100,6 +106,32 @@ internal class NullAwayGradleSupport(
                 task.dependsOn(nullAwayAnnotate)
             },
         )
+
+        libraryModelsTask = project.tasks.register(
+            "nullAwayLibraryModels",
+            NullAwayLibraryModelsTask::class.java,
+            org.gradle.api.Action { task: NullAwayLibraryModelsTask ->
+                task.group = "verification"
+                task.description =
+                    "Converts NullAway JDK/library models into an XAP nullability snapshot"
+                task.toolClasspath.from(xlintToolClasspath)
+                task.outputFile.set(annotatorExtension.libraryModelsSnapshotFile)
+                task.javaVersion.set(project.providers.systemProperty("java.version"))
+                task.onlyIf { annotatorExtension.libraryModels.get() }
+            },
+        )
+    }
+
+    override fun applyTaskDependencies(task: TaskProvider<out Task>) {
+        if (!extension.enabled.get() || !annotatorExtension.libraryModels.get() || !usesNullAwayBackend()) return
+        val modelsTask = libraryModelsTask ?: return
+        task.configure { it.dependsOn(modelsTask) }
+    }
+
+    private fun usesNullAwayBackend(): Boolean {
+        if (extension.nullabilityBackend.get().trim() == BACKEND_ID) return true
+        if (extension.nullabilityBackends.get().values.any { it.trim() == BACKEND_ID }) return true
+        return extension.externalAnalyzers.any { it.backendId.orNull?.trim() == BACKEND_ID }
     }
 
     override fun enrichBackendOptions(backendId: String, options: MutableMap<String, String>) {
@@ -119,6 +151,12 @@ internal class NullAwayGradleSupport(
                 it.absolutePath
             }
         }
+        if (annotatorExtension.libraryModels.get()) {
+            val libraryModelsFile = annotatorExtension.libraryModelsSnapshotFile.get().asFile
+            if (libraryModelsFile.isFile && !options.containsKey(OPTION_LIBRARY_MODEL_FILES)) {
+                options[OPTION_LIBRARY_MODEL_FILES] = libraryModelsFile.absolutePath
+            }
+        }
     }
 
     override fun applyScopeFallback(
@@ -136,7 +174,10 @@ internal class NullAwayGradleSupport(
         const val OPTION_JAR_INFER = "jarInfer"
         const val OPTION_JAR_INFER_CACHE = "jarInferCache"
         const val OPTION_LIBRARY_FILES = "libraryFiles"
+        const val OPTION_LIBRARY_MODEL_FILES = "libraryModelFiles"
         const val SNAPSHOT_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayAnnotatorSnapshotConverter"
+        const val LIBRARY_MODELS_CONVERTER_MAIN_CLASS =
+            "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
     }
 }

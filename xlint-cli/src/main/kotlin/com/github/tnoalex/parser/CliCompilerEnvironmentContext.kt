@@ -8,6 +8,7 @@ import com.intellij.pom.PomModel
 import com.intellij.pom.tree.TreeAspect
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiNameHelper
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import org.jetbrains.annotations.Nullable
 import org.jetbrains.kotlin.analysis.api.KaSession
@@ -59,6 +60,10 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
             // Required for autocorrect/PSI mutation support during Java PSI resolution.
             registerProjectService(TreeAspect::class.java)
             registerProjectService(PomModel::class.java, MyPomModel(project))
+            val psiNameHelper = Class.forName("com.intellij.psi.impl.PsiNameHelperImpl")
+                .getConstructor(Project::class.java)
+                .newInstance(project) as PsiNameHelper
+            registerProjectService(PsiNameHelper::class.java, psiNameHelper)
 
             buildKtModuleProvider {
                 val jvmTarget = JvmTarget.fromString(compilerSpec.jvmTarget) ?: JvmTarget.DEFAULT
@@ -116,6 +121,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
                 )
             }
         }
+        registerJavaPsiExtensionPoints()
     }
 
     override fun close() {
