@@ -17,7 +17,9 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtProperty
 
 /**
  * Unified entry points for querying Java declaration nullability.
@@ -72,17 +74,67 @@ fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): Java
 }
 
 /**
+ * Session-aware variable query: returns a direct Java field/getter fact, or
+ * follows an immutable platform-typed Kotlin property initializer.
+ */
+fun KaSession.nullabilityOf(context: XLintContext, symbol: KaVariableSymbol): JavaNullability {
+    val direct = context.nullabilityOf(symbol)
+    if (direct != JavaNullability.UNKNOWN) return direct
+    return nullabilityOfInitializer(context, symbol, HashSet())
+}
+
+/**
  * Resolves a Kotlin expression to its Java declaration and queries the
  * configured backend. Non-Java expressions return [JavaNullability.UNKNOWN].
  */
 fun KaSession.nullabilityOf(context: XLintContext, expression: KtExpression): JavaNullability {
+    return nullabilityOf(context, expression, HashSet())
+}
+
+private fun KaSession.nullabilityOf(
+    context: XLintContext,
+    expression: KtExpression,
+    visited: MutableSet<PsiElement>,
+): JavaNullability {
     val callInfo = expression.resolveToCall()
     if (callInfo !is KaSuccessCallInfo) return JavaNullability.UNKNOWN
     return when (val call = callInfo.call) {
         is KaFunctionCall<*> -> context.nullabilityOf(call.symbol, Element.Return)
-        is KaVariableAccessCall -> context.nullabilityOf(call.symbol)
+        is KaVariableAccessCall -> {
+            val direct = context.nullabilityOf(call.symbol)
+            if (direct != JavaNullability.UNKNOWN) {
+                direct
+            } else {
+                nullabilityOfInitializer(context, call.symbol, visited)
+            }
+        }
         else -> JavaNullability.UNKNOWN
     }
+}
+
+/**
+ * Follows Kotlin property/local-variable initialization (for example
+ * `val method = Class.forName(name).getMethod(...)`). This lets a definite Java
+ * fact propagate through a Kotlin declaration without treating arbitrary
+ * platform-typed values as known.
+ */
+private fun KaSession.nullabilityOfInitializer(
+    context: XLintContext,
+    symbol: KaVariableSymbol,
+    visited: MutableSet<PsiElement>,
+): JavaNullability {
+    val property = symbol.psi as? KtProperty ?: return JavaNullability.UNKNOWN
+    if (property.isVar) return JavaNullability.UNKNOWN
+    val modifiers = property.modifierList
+    if (modifiers?.hasModifier(KtTokens.OPEN_KEYWORD) == true ||
+        modifiers?.hasModifier(KtTokens.OVERRIDE_KEYWORD) == true
+    ) {
+        return JavaNullability.UNKNOWN
+    }
+    if (!symbol.returnType.hasFlexibleNullability) return JavaNullability.UNKNOWN
+    if (!visited.add(property)) return JavaNullability.UNKNOWN
+    val initializer = property.initializer ?: return JavaNullability.UNKNOWN
+    return nullabilityOf(context, initializer, visited)
 }
 
 private fun PsiElement.nullabilityScope(): JavaNullabilityScope {

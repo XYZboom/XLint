@@ -295,7 +295,7 @@ xlint {
 
 `nullaway` is a Gradle-only backend for NullAway whole-program inference results. NullAwayAnnotator
 is build-driven, so it cannot be selected from the XLint CLI (`-nb`). The Gradle plugin provides
-two tasks for the full pipeline:
+three tasks for the full pipeline:
 
 - `nullAwayAnnotate`: copies the root project into `build/nullaway-annotator/work`, runs
   NullAwayAnnotator on that disposable copy, and leaves the injected annotations in the copy's
@@ -305,6 +305,10 @@ two tasks for the full pipeline:
   analyzed classes: `@Nullable` becomes `nullable`, `@NonNull` becomes `nonNull`, and unannotated
   non-primitive elements become `nonNull` under NullAway's non-null-by-default convention.
   Elements annotated with `@NullUnmarked` are left `UNKNOWN`.
+- `nullAwayLibraryModels`: generates a separate XAP snapshot from NullAway's curated
+  `DefaultLibraryModels` and JSpecify JDK models (`jspecify-jdk.astubx`). It is enabled by default
+  via `nullAwayAnnotator.libraryModels` and is attached automatically to the `nullaway` backend;
+  `xlintCheck` depends on it whenever the backend uses `nullaway`.
 
 The target project's JavaCompile tasks must be configured with NullAway (>= 0.10.10) and
 AnnotatorScanner (>= 1.3.6), with their config files under the fixed paths
@@ -334,14 +338,18 @@ xlint {
 (default `javax.annotation.Nullable`), `initializer`, `suppressRemainingAnnotation`,
 `languageLevel`, `outputDir`, `snapshotFile`, `classesDirs` (defaults to all `main` source-set
 Java class directories in the build; class directories outside the project root are used as-is),
-`jarInfer` (default `true`), `jarInferCacheDir`, and `librarySnapshots`.
+`jarInfer` (default `true`), `jarInferCacheDir`, `libraryModels` (default `true`),
+`libraryModelsSnapshotFile` (default `build/nullaway-annotator/library-models.json`), and
+`librarySnapshots` (additional user-provided snapshots).
 The file format is the `NullabilitySnapshot` JSON shown in
 [the XAP specification](doc/analysis_protocol.md#snapshot-files).
 
 The Gradle-only `nullaway` backend composes multiple fact sources into one model with deterministic
-priority: the project source snapshot (highest), optional `librarySnapshots` files (for JDK/library
-models or JetBrains external annotations), and classpath JAR/AAR facts from the existing JarInfer
-service (`jarInfer`, lowest priority). When a Gradle external analyzer selects `nullaway` for the
+priority: the project source snapshot (400), optional `librarySnapshots` files for user-provided
+JDK/library models or JetBrains external annotations (300), automatic `libraryModels` facts (250),
+and classpath JAR/AAR facts from the existing JarInfer service (`jarInfer`, 200). Explicit
+`backendOptions` values (`libraryFiles`, `libraryModelFiles`, `jarInfer`) override the
+`xlint.nullAwayAnnotator` defaults. When a Gradle external analyzer selects `nullaway` for the
 `source` scope and no `jar` backend was configured explicitly, the plugin uses the same composite
 `nullaway` backend for the `jar` scope as well. Set `jarInfer.set(false)` to disable classpath JAR
 analysis, or configure an explicit `jar` backend to override it. If both the

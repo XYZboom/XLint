@@ -160,6 +160,14 @@ class XLintGradlePluginFunctionalTest {
             File(projectDir, "build/analyzer-output/snapshot.json").isFile,
             "external analyzer task should run before xlintCheck",
         )
+        assertEquals(
+            TaskOutcome.SUCCESS,
+            result.task(":nullAwayLibraryModels")?.outcome,
+        )
+        assertTrue(
+            File(projectDir, "build/nullaway-annotator/library-models.json").isFile,
+            "automatic JDK/library model snapshot should be generated",
+        )
         assertTrue(
             !result.output.contains("Unknown nullability backend"),
             "nullaway backend should be available in the Gradle runner",

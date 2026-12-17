@@ -240,7 +240,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         }
 
                         is KaVariableAccessCall -> {
-                            val inferred = context.nullabilityOf(call.symbol)
+                            val inferred = nullabilityOf(context, call.symbol)
                             if (inferred != JavaNullability.NONNULL && !isElvisLeftOperand(expression)) {
                                 if (call.symbol is KaSyntheticJavaPropertySymbol || call.symbol is KaJavaFieldSymbol) {
                                     reportPlatformExpressionUsage(expression, expectedType, type)
@@ -297,7 +297,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
         }
 
         private fun KaSession.tryReportProperty(property: KaVariableSymbol) {
-            val inferred = context.nullabilityOf(property)
+            val inferred = nullabilityOf(context, property)
             if (inferred == JavaNullability.NONNULL) return
             // skip libraries
             if (property.containingFile == null) return

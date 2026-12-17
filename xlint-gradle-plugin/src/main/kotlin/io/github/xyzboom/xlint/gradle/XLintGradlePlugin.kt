@@ -120,6 +120,7 @@ class XLintGradlePlugin : Plugin<Project> {
                     }
                 })
             }
+            analyzerSupports.forEach { it.applyTaskDependencies(xlintCheck) }
         }
     }
 
@@ -267,7 +268,6 @@ class XLintGradlePlugin : Plugin<Project> {
                     .replace("{output}", firstOutput)
                     .replace("{outputs}", allOutputs)
             }
-            analyzerSupports.forEach { it.enrichBackendOptions(backendId, options) }
             if (scope != null) {
                 val existing = scopedIds[scope]
                 if (existing != null && existing != backendId) {
@@ -291,6 +291,11 @@ class XLintGradlePlugin : Plugin<Project> {
         }
 
         analyzerSupports.forEach { it.applyScopeFallback(scopedIds, scopedOptions) }
+        analyzerSupports.forEach { it.enrichBackendOptions(defaultId, defaultOptions) }
+        for ((scope, id) in scopedIds) {
+            val options = scopedOptions.getOrPut(scope) { LinkedHashMap() }
+            analyzerSupports.forEach { it.enrichBackendOptions(id, options) }
+        }
 
         return XLintGradleNullabilityConfig(
             defaultBackend = XLintGradleBackendSpec(defaultId, defaultOptions),

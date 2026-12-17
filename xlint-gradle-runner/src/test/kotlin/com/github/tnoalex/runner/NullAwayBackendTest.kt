@@ -320,6 +320,51 @@ class NullAwayBackendTest {
         assertEquals(JavaNullability.NONNULL, backend.query(libraryMethod, Element.Return))
     }
 
+    @Test
+    fun userLibrarySnapshotsOverrideLibraryModelsAndModelsAreQueryable() {
+        fun snapshot(name: String, value: String): Path = writeSnapshot(
+            name,
+            """
+            {
+              "protocolVersion": "0.1",
+              "facts": [
+                {
+                  "subject": {
+                    "language": "java",
+                    "kind": "method",
+                    "owner": "com/example/Foo",
+                    "name": "bar",
+                    "descriptor": "(Ljava/lang/String;)Ljava/lang/String;"
+                  },
+                  "element": {"kind": "return"},
+                  "property": "nullability",
+                  "value": "$value"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val model = snapshot("model.json", "nonNull")
+        val user = snapshot("user.json", "nullable")
+        val registry = gradleRunnerRegistry()
+
+        val modelOnly = registry.create(
+            "nullaway",
+            mapOf("libraryModelFiles" to model.toString(), "jarInfer" to "false"),
+        )
+        assertEquals(JavaNullability.NONNULL, modelOnly.query(method, Element.Return))
+
+        val withUser = registry.create(
+            "nullaway",
+            mapOf(
+                "libraryModelFiles" to model.toString(),
+                "libraryFiles" to user.toString(),
+                "jarInfer" to "false",
+            ),
+        )
+        assertEquals(JavaNullability.NULLABLE, withUser.query(method, Element.Return))
+    }
+
     private fun gradleRunnerRegistry(): NullabilityBackendRegistry {
         return NullabilityBackendRegistry.default()
             .withProviders(NullAwayNullabilityBackendProvider)
