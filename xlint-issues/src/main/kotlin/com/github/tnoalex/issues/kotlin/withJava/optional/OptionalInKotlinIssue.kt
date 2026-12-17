@@ -23,6 +23,7 @@ sealed class OptionalInKotlinIssue(
             is ParameterOptionalIssue -> "parameter"
             is PropertyIsOptionalIssue -> "property"
             is ReturnOptionalIssue -> "return"
+            is OptionalUsageIssue -> "expression"
         }
         return rawMap
     }
