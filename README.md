@@ -352,7 +352,7 @@ xlint {
 
 `nullAwayAnnotator` options include `enabled` (default `true`; Java source analysis is on by default
 and `xlintCheck` automatically depends on `nullAwaySnapshot` when `nullaway` is used and
-`buildCommand` is configured), `version` (default `1.3.15`), `nullableAnnotation`
+`buildCommand` is configured), `version` (default `1.3.19`), `nullableAnnotation`
 (default `javax.annotation.Nullable`), `initializer`, `suppressRemainingAnnotation`,
 `languageLevel`, `outputDir`, `snapshotFile`, `classesDirs` (defaults to all `main` source-set
 Java class directories in the build; class directories outside the project root are used as-is),

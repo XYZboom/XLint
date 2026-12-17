@@ -25,7 +25,7 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 
     /** NullAwayAnnotator (`annotator-core`) version resolved from repositories. */
-    val version: Property<String> = objects.property(String::class.java).convention("1.3.15")
+    val version: Property<String> = objects.property(String::class.java).convention("1.3.19")
 
     /**
      * Build command that compiles the target project with NullAway and
