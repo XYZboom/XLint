@@ -230,6 +230,12 @@ xlint {
 }
 ```
 
+For Android projects that apply the Android Gradle Plugin, `xlintCheck` resolves the selected
+`sourceSet` (default `main`) from `android.sourceSets`, collects its Java/Kotlin source directories,
+includes the Android boot classpath and the non-test variant compile/runtime classpaths (expanding
+AAR `classes.jar` payloads), and wires those configurations into `xlintCheck` when
+`dependsOnDependencies` is enabled.
+
 `xlintCheck` depends by default on the tasks producing `compileClasspath` and `runtimeClasspath`
 artifacts, so sibling-project JARs are built before the analyzer starts and are present in the run
 configuration. Set `dependsOnDependencies.set(false)` only when all dependency artifacts are

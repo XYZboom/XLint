@@ -37,6 +37,7 @@ internal class NullAwayGradleSupport(
         val defaultAnnotatedClasses = project.provider {
             val dirs = LinkedHashSet<Any>()
             project.allprojects.forEach { candidate ->
+                val candidateDirs = LinkedHashSet<Any>()
                 val classesDirs = candidate.extensions
                     .findByType(SourceSetContainer::class.java)
                     ?.findByName("main")
@@ -45,7 +46,11 @@ internal class NullAwayGradleSupport(
                     ?.files
                     .orEmpty()
                 val javaDirs = classesDirs.filter { it.invariantSeparatorsPath.contains("/classes/java/") }
-                (javaDirs.ifEmpty { classesDirs }).forEach { dirs.add(it) }
+                (javaDirs.ifEmpty { classesDirs }).forEach(candidateDirs::add)
+                if (candidateDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(candidate)) {
+                    candidateDirs.addAll(AndroidSourceSetSupport.collectJavaClassesDirs(candidate))
+                }
+                dirs.addAll(candidateDirs)
             }
             dirs.toList()
         }

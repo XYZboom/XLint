@@ -111,6 +111,11 @@ class XLintGradlePlugin : Plugin<Project> {
                             task.dependsOn(runtimeClasspath)
                         }
                     }
+                    if (AndroidSourceSetSupport.isAndroidProject(project)) {
+                        for (configuration in AndroidSourceSetSupport.analysisConfigurations(project)) {
+                            task.dependsOn(configuration)
+                        }
+                    }
                 })
             }
             if (extension.dependsOnCompile.get()) {
@@ -362,6 +367,18 @@ class XLintGradlePlugin : Plugin<Project> {
             sourceDirs.addAll(collectSourceDirs(owner, sourceSet))
             classpath.addAll(sourceSet.compileClasspath.files)
             classpath.addAll(sourceSet.runtimeClasspath.files)
+        }
+        if (sourceDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(project)) {
+            val aarOutDir = project.layout.buildDirectory.file("xlint/aar-classes").get().asFile
+            val androidInputs = AndroidSourceSetSupport.collectInputs(
+                project,
+                extension.sourceSet.get(),
+                aarOutDir,
+            )
+            if (androidInputs != null) {
+                sourceDirs.addAll(androidInputs.sourceDirs)
+                classpath.addAll(androidInputs.classpath)
+            }
         }
         return AnalysisInputs(sourceDirs.toList(), classpath.toList())
     }

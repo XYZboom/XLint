@@ -187,6 +187,116 @@ class XLintGradlePluginFunctionalTest {
     }
 
     @Test
+    fun xlintCheckSupportsAndroidSourceSets() {
+        File(projectDir, "settings.gradle").writeText(
+            """
+            rootProject.name = 'xlint-plugin-android-sample'
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        File(projectDir, "build.gradle").writeText(
+            """
+            plugins {
+                id 'io.github.xyzboom.xlint'
+            }
+
+            repositories {
+                maven { url = uri('${repoDir.absolutePath.replace("\\", "/")}') }
+            }
+
+            class FakeDirSet {
+                Set<File> dirs
+                Set<File> getSrcDirs() { dirs }
+            }
+
+            class FakeSourceSet {
+                String name
+                FakeDirSet java
+                FakeDirSet kotlin
+                String getName() { name }
+                FakeDirSet getJava() { java }
+                FakeDirSet getKotlin() { kotlin }
+            }
+
+            class FakeSourceSets {
+                Map<String, FakeSourceSet> sets
+                FakeSourceSet findByName(String n) { sets[n] }
+            }
+
+            class FakeAndroid {
+                FakeSourceSets sourceSets
+                List<File> bootClasspath = []
+                FakeSourceSets getSourceSets() { sourceSets }
+                List<File> getBootClasspath() { bootClasspath }
+            }
+
+            def projectDirFile = project.projectDir
+            def mainSet = new FakeSourceSet(
+                name: 'main',
+                java: new FakeDirSet(dirs: [new File(projectDirFile, 'src/main/java')] as Set),
+                kotlin: new FakeDirSet(dirs: [new File(projectDirFile, 'src/main/kotlin')] as Set),
+            )
+            extensions.add(
+                'android',
+                new FakeAndroid(sourceSets: new FakeSourceSets(sets: [main: mainSet])),
+            )
+
+            configurations {
+                debugCompileClasspath
+                debugRuntimeClasspath
+            }
+
+            xlint {
+                confidenceLevel.set('EXTREMELY_LOW')
+                report {
+                    json.set(true)
+                }
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/java/sample/JavaLib.java").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package sample;
+
+                public class JavaLib {
+                    public String getName() {
+                        return "fixture";
+                    }
+                }
+                """.trimIndent()
+            )
+        }
+        File(projectDir, "src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                import sample.JavaLib
+
+                fun read(lib: JavaLib): String = lib.name!!
+                """.trimIndent()
+            )
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Platform Type") ||
+                result.output.contains("Missing Nullability Annotation On Java"),
+            "Android source-set files should be analyzed",
+        )
+        val runConfig = File(projectDir, "build/xlint/xlint-run.json").readText()
+        assertTrue(runConfig.contains("src/main/java"), "Android Java source dir should be passed to XLint")
+        assertTrue(runConfig.contains("src/main/kotlin"), "Android Kotlin source dir should be passed to XLint")
+    }
+
+    @Test
     fun xlintCheckPrintsConsoleDiagnosticsByDefaultWithoutWritingJsonReport() {
         File(projectDir, "settings.gradle.kts").writeText(
             """
