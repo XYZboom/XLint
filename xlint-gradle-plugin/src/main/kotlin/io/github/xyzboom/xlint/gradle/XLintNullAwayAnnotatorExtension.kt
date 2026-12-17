@@ -21,8 +21,8 @@ import javax.inject.Inject
  * applies this plugin.
  */
 abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: ObjectFactory) {
-    /** Enables the `nullAwayAnnotate` and `nullAwaySnapshot` tasks. */
-    val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+    /** Enables Java source nullability analysis via `nullAwayAnnotate`/`nullAwaySnapshot` (default: true). */
+    val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 
     /** NullAwayAnnotator (`annotator-core`) version resolved from repositories. */
     val version: Property<String> = objects.property(String::class.java).convention("1.3.15")

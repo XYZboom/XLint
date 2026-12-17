@@ -19,6 +19,7 @@ internal class NullAwayGradleSupport(
 ) : AnalyzerSupport {
     private val annotatorExtension get() = extension.nullAwayAnnotator
     private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
+    private var sourceSnapshotTask: TaskProvider<NullAwaySnapshotTask>? = null
 
     override fun configure() {
         annotatorExtension.outputDir.convention(
@@ -89,7 +90,7 @@ internal class NullAwayGradleSupport(
             },
         )
 
-        project.tasks.register(
+        sourceSnapshotTask = project.tasks.register(
             "nullAwaySnapshot",
             NullAwaySnapshotTask::class.java,
             org.gradle.api.Action { task: NullAwaySnapshotTask ->
@@ -123,9 +124,13 @@ internal class NullAwayGradleSupport(
     }
 
     override fun applyTaskDependencies(task: TaskProvider<out Task>) {
-        if (!extension.enabled.get() || !annotatorExtension.libraryModels.get() || !usesNullAwayBackend()) return
-        val modelsTask = libraryModelsTask ?: return
-        task.configure { it.dependsOn(modelsTask) }
+        if (!extension.enabled.get() || !usesNullAwayBackend()) return
+        if (annotatorExtension.libraryModels.get()) {
+            libraryModelsTask?.let { modelsTask -> task.configure { it.dependsOn(modelsTask) } }
+        }
+        if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
+            sourceSnapshotTask?.let { snapshotTask -> task.configure { it.dependsOn(snapshotTask) } }
+        }
     }
 
     private fun usesNullAwayBackend(): Boolean {
@@ -136,6 +141,15 @@ internal class NullAwayGradleSupport(
 
     override fun enrichBackendOptions(backendId: String, options: MutableMap<String, String>) {
         if (backendId != BACKEND_ID) return
+        if (annotatorExtension.enabled.get() &&
+            !annotatorExtension.buildCommand.orNull.isNullOrBlank() &&
+            !options.containsKey(OPTION_FILE)
+        ) {
+            val sourceSnapshotFile = annotatorExtension.snapshotFile.get().asFile
+            if (sourceSnapshotFile.isFile) {
+                options[OPTION_FILE] = sourceSnapshotFile.absolutePath
+            }
+        }
         if (!options.containsKey(OPTION_JAR_INFER)) {
             options[OPTION_JAR_INFER] = annotatorExtension.jarInfer.get().toString()
         }
@@ -171,6 +185,7 @@ internal class NullAwayGradleSupport(
 
     companion object {
         const val BACKEND_ID = "nullaway"
+        const val OPTION_FILE = "file"
         const val OPTION_JAR_INFER = "jarInfer"
         const val OPTION_JAR_INFER_CACHE = "jarInferCache"
         const val OPTION_LIBRARY_FILES = "libraryFiles"
