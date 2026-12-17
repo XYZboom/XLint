@@ -53,8 +53,19 @@ fun XLintContext.nullabilityOf(psiElement: PsiElement?): JavaNullability {
     }
 }
 
+/**
+ * Returns a direct Java field/getter fact for [symbol], or follows an immutable
+ * platform-typed Kotlin property initializer when no direct fact exists.
+ */
 fun XLintContext.nullabilityOf(symbol: KaVariableSymbol): JavaNullability {
-    return when (symbol) {
+    return nullabilityOfVariable(symbol, HashSet())
+}
+
+private fun XLintContext.nullabilityOfVariable(
+    symbol: KaVariableSymbol,
+    visited: MutableSet<PsiElement>,
+): JavaNullability {
+    val direct = when (symbol) {
         is KaSyntheticJavaPropertySymbol -> symbol.toJavaGetterSubject()
             ?.let { queryNullability(it, Element.Return, symbol.javaGetterSymbol.nullabilityScope()) }
             ?: JavaNullability.UNKNOWN
@@ -65,22 +76,14 @@ fun XLintContext.nullabilityOf(symbol: KaVariableSymbol): JavaNullability {
 
         else -> JavaNullability.UNKNOWN
     }
+    if (direct != JavaNullability.UNKNOWN) return direct
+    return session.nullabilityOfInitializer(this, symbol, visited)
 }
 
 fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): JavaNullability {
     return symbol.toJavaMethodSubject()
         ?.let { queryNullability(it, element, symbol.nullabilityScope()) }
         ?: JavaNullability.UNKNOWN
-}
-
-/**
- * Session-aware variable query: returns a direct Java field/getter fact, or
- * follows an immutable platform-typed Kotlin property initializer.
- */
-fun KaSession.nullabilityOf(context: XLintContext, symbol: KaVariableSymbol): JavaNullability {
-    val direct = context.nullabilityOf(symbol)
-    if (direct != JavaNullability.UNKNOWN) return direct
-    return nullabilityOfInitializer(context, symbol, HashSet())
 }
 
 /**
@@ -100,14 +103,7 @@ private fun KaSession.nullabilityOf(
     if (callInfo !is KaSuccessCallInfo) return JavaNullability.UNKNOWN
     return when (val call = callInfo.call) {
         is KaFunctionCall<*> -> context.nullabilityOf(call.symbol, Element.Return)
-        is KaVariableAccessCall -> {
-            val direct = context.nullabilityOf(call.symbol)
-            if (direct != JavaNullability.UNKNOWN) {
-                direct
-            } else {
-                nullabilityOfInitializer(context, call.symbol, visited)
-            }
-        }
+        is KaVariableAccessCall -> context.nullabilityOfVariable(call.symbol, visited)
         else -> JavaNullability.UNKNOWN
     }
 }
