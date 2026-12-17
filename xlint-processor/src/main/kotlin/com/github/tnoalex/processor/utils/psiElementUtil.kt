@@ -25,6 +25,7 @@ fun collectRecursively(type: PsiClassType, result: MutableList<PsiClass>, condit
 }
 
 fun KaSession.checkAnyRecursively(type: KaType, condition: (KaType) -> Boolean): Boolean {
+    if (condition(type)) return true
     if (!type.isDenotable) {
         // for intersection type
         if (type.allSupertypes.any { checkAnyRecursively(it, condition) }) {
@@ -36,5 +37,5 @@ fun KaSession.checkAnyRecursively(type: KaType, condition: (KaType) -> Boolean):
             typeArg != null && checkAnyRecursively(typeArg, condition)
         }
     }
-    return condition(type)
+    return false
 }

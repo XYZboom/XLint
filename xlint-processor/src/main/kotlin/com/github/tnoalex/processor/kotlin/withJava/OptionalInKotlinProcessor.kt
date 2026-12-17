@@ -73,7 +73,7 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
             val valueParameters = function.valueParameters
             val optionalIndices = mutableListOf<Int>()
             for ((index, parameter) in valueParameters.withIndex()) {
-                val parameterType = parameter.expressionType ?: continue
+                val parameterType = parameter.symbol.returnType
                 if (checkAnyRecursively(parameterType) { isOptional(it) }) {
                     optionalIndices.add(index)
                 }
@@ -96,7 +96,7 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
         }
 
         private fun KaSession.checkProperty(property: KtProperty) {
-            val propertyType = property.expressionType ?: return
+            val propertyType = property.symbol.returnType
             if (checkAnyRecursively(propertyType) { isOptional(it) }) {
                 context.reportIssue(
                     PropertyIsOptionalIssue(
