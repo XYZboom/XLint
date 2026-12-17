@@ -17,6 +17,8 @@ class Test {
     fun func() {
         val streamAllBytes = javaClass.getResourceAsStream("route_guide_db.json").readAllBytes() // EXPECT: 1
         A.func(A()).func1() // EXPECT: 2
+        A.func(A())!!.func1() // EXPECT: 3
+        (A.func(A())!!).func1() // EXPECT: 4
     }
 }
 // EXPECTATIONS:
@@ -32,3 +34,11 @@ class Test {
 //   caller: A.func(A())
 //   content: A.func(A())
 //   smartCastedActualType: no smart cast
+// 3: NonNullAssertionOnPlatformTypeIssue
+//   affectedFiles:
+//     - src/main/kotlin/unclearPlantformCaller/main.kt
+//   content: A.func(A())!!
+// 4: NonNullAssertionOnPlatformTypeIssue
+//   affectedFiles:
+//     - src/main/kotlin/unclearPlantformCaller/main.kt
+//   content: A.func(A())!!
