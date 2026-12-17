@@ -9,6 +9,8 @@ import io.github.xyzboom.xlint.config.loadConfig
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.processor.IProcessorProvider
+import com.intellij.psi.PsiFile
+import java.nio.file.Path
 import java.util.ServiceLoader
 
 class XLintApplication private constructor(
@@ -45,16 +47,22 @@ class XLintApplication private constructor(
                 processor.configure(config)
             }
 
+            val includedFilePaths = resolveIncludedFilePaths(
+                analyzerSpec.includeFiles,
+                analyzerSpec.kotlinCompilerSpec?.srcPath,
+            )
             with(context) {
                 for (processor in processors) {
                     processor.onBeforeProcess()
                 }
                 for (ktSource in compilerEnvContext.ktSourceFiles) {
+                    if (!ktSource.isIncludedInAnalysis(includedFilePaths)) continue
                     for (processor in processors.asSequence().filterIsInstance<IKotlinProcessor>()) {
                         processor.process(ktSource)
                     }
                 }
                 for (javaSource in compilerEnvContext.javaSourceFiles) {
+                    if (!javaSource.isIncludedInAnalysis(includedFilePaths)) continue
                     for (processor in processors.asSequence().filterIsInstance<IJavaProcessor>()) {
                         processor.process(javaSource)
                     }
@@ -67,4 +75,19 @@ class XLintApplication private constructor(
         }
         return result!!
     }
+}
+
+internal fun resolveIncludedFilePaths(includeFiles: List<String>, sourceRoot: Path?): Set<Path> {
+    if (includeFiles.isEmpty()) return emptySet()
+    return includeFiles.map { raw ->
+        val path = Path.of(raw)
+        val resolved = if (path.isAbsolute) path else (sourceRoot ?: Path.of("")).resolve(path)
+        resolved.toAbsolutePath().normalize()
+    }.toSet()
+}
+
+internal fun PsiFile.isIncludedInAnalysis(includedPaths: Set<Path>): Boolean {
+    if (includedPaths.isEmpty()) return true
+    val filePath = virtualFile?.path ?: return false
+    return Path.of(filePath).toAbsolutePath().normalize() in includedPaths
 }
