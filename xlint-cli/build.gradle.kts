@@ -22,6 +22,15 @@ val testGeneratorClasspath by configurations.creating {
     }
 }
 
+// The Kotlin Analysis API surface-components jar embeds an older misc/registry.properties
+// that lacks newer IntelliJ Registry keys required by Java PSI helpers (for example
+// unsound.capture.conversion.java.spec.change). Pull the matching IntelliJ util
+// registry file as a resource only and let the ShadowJar AppendingTransformer merge it.
+val intellijRegistryResources by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
 dependencies {
     api(project(":xlint-core"))
     runtimeOnly(project(":xlint-processor"))
@@ -36,12 +45,26 @@ dependencies {
     testImplementation(project(":xlint-processor"))
 
     testGeneratorClasspath(project(":xlint-test-generator"))
+    intellijRegistryResources("com.jetbrains.intellij.platform:util:241.19416.19") {
+        isTransitive = false
+    }
 }
 
+
+tasks.processResources {
+    from({ intellijRegistryResources.files.map { zipTree(it) } }) {
+        include("misc/registry.properties")
+    }
+}
 
 tasks.withType(ShadowJar::class.java) {
     manifest {
         attributes["Main-Class"] = "com.github.tnoalex.MainKt"
+    }
+    // The Analysis API surface jar and the IntelliJ util resource both ship misc/registry.properties.
+    // Shadow's default duplicate handling keeps only one file; append so all Registry keys are present.
+    transform(com.github.jengelman.gradle.plugins.shadow.transformers.AppendingTransformer::class.java) {
+        resource = "misc/registry.properties"
     }
     isZip64 = true
 }
