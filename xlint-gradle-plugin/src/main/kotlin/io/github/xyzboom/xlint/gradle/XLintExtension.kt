@@ -3,6 +3,7 @@ package io.github.xyzboom.xlint.gradle
 import org.gradle.api.Action
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.model.ObjectFactory
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import javax.inject.Inject
@@ -16,6 +17,14 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
 
     /** Source set analyzed by `xlintCheck` (default: `main`). */
     val sourceSet: Property<String> = objects.property(String::class.java).convention("main")
+
+    /**
+     * Optional allow-list of source files to analyze. Relative paths are
+     * resolved against the project directory; absolute paths are accepted.
+     * When empty, all files in the selected source set are analyzed.
+     */
+    val includeFiles: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
 
     /** Global nullability backend id (`default`, `source`, `jar-infer`; Gradle-only `nullaway`). */
     val nullabilityBackend: Property<String> = objects.property(String::class.java).convention("default")
