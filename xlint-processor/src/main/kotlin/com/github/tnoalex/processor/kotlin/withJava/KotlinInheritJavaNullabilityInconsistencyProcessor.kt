@@ -1,0 +1,92 @@
+package com.github.tnoalex.processor.kotlin.withJava
+
+import com.github.tnoalex.issues.Severity
+import com.github.tnoalex.issues.kotlin.withJava.KotlinInheritJavaNullabilityInconsistencyIssue
+import com.github.tnoalex.processor.utils.filePath
+import com.github.tnoalex.processor.utils.startLine
+import com.intellij.lang.Language
+import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
+import io.github.xyzboom.xlint.annotations.Processor
+import io.github.xyzboom.xlint.processor.IKotlinProcessor
+import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
+import io.github.xyzboom.xlint.visitor.analyze
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.idea.KotlinLanguage
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.psiUtil.containingClass
+
+@Processor
+class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
+    override val severity: Severity = Severity.CODE_SMELL
+    override val supportLanguage: List<Language>
+        get() = listOf(KotlinLanguage.INSTANCE)
+
+    context(context: XLintContext)
+    override fun process(file: KtFile) {
+        file.accept(Visitor(context))
+    }
+
+    private class Visitor(context: XLintContext) : KtXLintTreeVisitorVoid(context) {
+        override fun visitNamedFunction(function: KtNamedFunction) {
+            if (function.hasModifier(KtTokens.OVERRIDE_KEYWORD)) {
+                analyze { checkOverride(function) }
+            }
+            super.visitNamedFunction(function)
+        }
+
+        @OptIn(KaExperimentalApi::class)
+        private fun KaSession.checkOverride(function: KtNamedFunction) {
+            val kotlinSymbol = function.symbol
+            val javaOverridden = kotlinSymbol.directlyOverriddenSymbols
+                .firstOrNull { it.toJavaMethodSubject() != null }
+                ?: kotlinSymbol.allOverriddenSymbols
+                    .firstOrNull { it.toJavaMethodSubject() != null }
+                ?: return
+
+            val javaFunction = javaOverridden as? KaFunctionSymbol ?: return
+            val kotlinParameters = kotlinSymbol.valueParameters
+            val javaParameters = javaFunction.valueParameters
+            if (kotlinParameters.size != javaParameters.size) return
+
+            val inconsistentParameters = mutableListOf<Int>()
+            for (index in kotlinParameters.indices) {
+                val kotlinType = kotlinParameters[index].returnType
+                val javaType = javaParameters[index].returnType
+                if (!kotlinType.isNullable && isNullableOrPlatform(javaType)) {
+                    inconsistentParameters.add(index)
+                }
+            }
+            val returnTypeInconsistent =
+                !kotlinSymbol.returnType.isNullable && isNullableOrPlatform(javaFunction.returnType)
+
+            if (inconsistentParameters.isNotEmpty() || returnTypeInconsistent) {
+                context.reportIssue(
+                    KotlinInheritJavaNullabilityInconsistencyIssue(
+                        function.filePath,
+                        function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class",
+                        function.name ?: "anonymous kotlin function",
+                        function.startLine,
+                        inconsistentParameters,
+                        returnTypeInconsistent
+                    )
+                )
+            }
+        }
+
+        private fun KaSession.isNullableOrPlatform(type: KaType): Boolean {
+            if (type.isNullable || type.hasFlexibleNullability) return true
+            if (type is KaClassType) {
+                return type.typeArguments.any { it.type?.let { isNullableOrPlatform(it) } == true }
+            }
+            return false
+        }
+    }
+}
