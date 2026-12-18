@@ -179,8 +179,6 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             StdOutErrWrapper.init()
             val analyzerSpec = buildSpec(HashMap(arguments))
             val compiler = CliCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
-            // todo: remove next line after migrating all the code to XLint
-            initApplication(analyzerSpec)
             val backendConfig = parseNullabilityBackendConfig(nullabilityBackends, nullabilityBackendOptions)
             val backend = NullabilityBackendRegistry.default()
                 .create(backendConfig, environment = compiler)
