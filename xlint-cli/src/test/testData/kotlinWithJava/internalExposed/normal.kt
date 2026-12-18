@@ -22,7 +22,7 @@ package internaltest.java;
 import internaltest.kotlin.InternalAbstractClassInKotlin;
 import internaltest.kotlin.InternalInterfaceInKotlin;
 
-public class UseInternalInJava1 extends InternalAbstractClassInKotlin implements InternalInterfaceInKotlin{ // EXPECT: 2 // EXPECT: 3
+public class UseInternalInJava1 extends InternalAbstractClassInKotlin implements InternalInterfaceInKotlin{ // EXPECT: 2, 3
 
 }
 // FILE: java/UseInternalInJava2.java

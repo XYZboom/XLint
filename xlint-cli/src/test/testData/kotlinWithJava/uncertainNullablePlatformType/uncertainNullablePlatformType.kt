@@ -86,7 +86,7 @@ import unclearPlatformType.java.JavaLibSample0
 
 val x = JavaLibSample0.funcInJava0() // EXPECT: 1
 val y: String
-    get() = JavaLibSample0.funcInJava1.name() // EXPECT: 2 // EXPECT: 3
+    get() = JavaLibSample0.funcInJava1.name() // EXPECT: 2, 3
 class KotlinMemberSample {
     private val property0 = JavaLibSample0.funcInJava0() // EXPECT: 4
     private val property1 // EXPECT: 5
@@ -111,7 +111,7 @@ class KotlinMemberSample {
     }
 
     fun inKotlin(){
-        val x = JavaLibSample0.funcInJava1.name() // EXPECT: 9 // EXPECT: 10
+        val x = JavaLibSample0.funcInJava1.name() // EXPECT: 9, 10
         test1(x)
     }
 }
