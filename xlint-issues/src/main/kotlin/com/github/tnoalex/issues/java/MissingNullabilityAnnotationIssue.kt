@@ -11,6 +11,9 @@ class MissingNullabilityAnnotationIssue(
     val classFqName: String?,
     val functionName: String,
     val startLine: Int,
+    val target: String,
+    val parameterIndex: Int? = null,
+    val parameterName: String? = null,
 ): Issue(
     XLintIssueBundle.message("issue.name.MissingNullabilityAnnotation"),
     Severity.SUGGESTION,
@@ -26,6 +29,9 @@ class MissingNullabilityAnnotationIssue(
         if (classFqName != other.classFqName) return false
         if (functionName != other.functionName) return false
         if (startLine != other.startLine) return false
+        if (target != other.target) return false
+        if (parameterIndex != other.parameterIndex) return false
+        if (parameterName != other.parameterName) return false
 
         return true
     }
@@ -35,6 +41,9 @@ class MissingNullabilityAnnotationIssue(
         result = 31 * result + (classFqName?.hashCode() ?: 0)
         result = 31 * result + functionName.hashCode()
         result = 31 * result + startLine
+        result = 31 * result + target.hashCode()
+        result = 31 * result + (parameterIndex?.hashCode() ?: 0)
+        result = 31 * result + (parameterName?.hashCode() ?: 0)
         return result
     }
 }

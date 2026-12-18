@@ -52,14 +52,16 @@ class KotlinWithJavaProcessorTest {
             val processor = InternalExposedProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
             val issues = collectIssues<JavaExtendOrImplInternalKotlinIssue>(this)
-            assertEquals(1, issues.size)
-            val issue = issues.single()
+            assertEquals(2, issues.size)
             assertEquals(
-                hashSetOf("A.java", "KtInternal.kt"),
-                issue.affectedFiles.map { it.split("/").last() }.toHashSet()
+                setOf(setOf("KtInternal"), setOf("IKtInternal0")),
+                issues.map { it.exposedTypes }.toSet()
             )
-            assertEquals(hashSetOf("KtInternal", "IKtInternal0"), issue.exposedTypes)
-            assertEquals("A", issue.javaClassFqName)
+            assertEquals(setOf("A"), issues.map { it.javaClassFqName }.toSet())
+            assertTrue(issues.all {
+                it.affectedFiles.map { f -> f.split("/").last() }.toHashSet() ==
+                    hashSetOf("A.java", "KtInternal.kt")
+            })
         }
     }
 
@@ -69,7 +71,15 @@ class KotlinWithJavaProcessorTest {
             val processor = InternalExposedProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
             val issues = collectIssues<JavaExtendOrImplInternalKotlinIssue>(this)
-            assertEquals(3, issues.size)
+            assertEquals(4, issues.size)
+            val useInternal1Issues = issues.filter {
+                it.affectedFiles.find { f -> f.endsWith("UseInternalInJava1.java") } != null
+            }
+            assertEquals(
+                setOf(setOf("internaltest.kotlin.InternalAbstractClassInKotlin"),
+                    setOf("internaltest.kotlin.InternalInterfaceInKotlin")),
+                useInternal1Issues.map { it.exposedTypes }.toSet()
+            )
             assertArrayEquals(
                 arrayOf(
                     "internaltest.java.UseInternalInJava0",
@@ -102,15 +112,40 @@ class KotlinWithJavaProcessorTest {
         assertEquals(2, issue.startLine)
     }
 
-    private fun assertJavaParameterInternalKotlinIssue2(issue: JavaParameterInternalKotlinIssue) {
+    private fun assertJavaParameterInternalKotlinIssue2(
+        issue: JavaParameterInternalKotlinIssue,
+        startLine: Int = 8,
+    ) {
         assertEquals("func2", issue.javaMethodName)
-        assertEquals(2, issue.kotlinClassNames.size)
-        assertEquals("KtInternal", issue.kotlinClassNames[0].single())
-        assertEquals("KtInternal2", issue.kotlinClassNames[1].single())
-        assertEquals(2, issue.parameterIndices.size)
-        assertEquals(1, issue.parameterIndices[0])
-        assertEquals(3, issue.parameterIndices[1])
-        assertEquals(8, issue.startLine)
+        assertEquals("KtInternal", issue.kotlinClassNames.single().single())
+        assertEquals(1, issue.parameterIndices.single())
+        assertEquals(startLine, issue.startLine)
+    }
+
+    private fun assertJavaParameterInternalKotlinIssue3(
+        issue: JavaParameterInternalKotlinIssue,
+        startLine: Int = 8,
+    ) {
+        assertEquals("func2", issue.javaMethodName)
+        assertEquals("KtInternal2", issue.kotlinClassNames.single().single())
+        assertEquals(3, issue.parameterIndices.single())
+        assertEquals(startLine, issue.startLine)
+    }
+
+    private fun assertJavaParameterIssues(
+        issues: List<JavaParameterInternalKotlinIssue>,
+        param3StartLine: Int = 8,
+    ) {
+        assertEquals(3, issues.size)
+        assertTrue(issues.all { it.affectedFiles.size == 2 && it.javaClassFqName == "JavaClass" })
+        assertJavaParameterInternalKotlinIssue1(issues.single { it.javaMethodName == "func" })
+        val func2Issues = issues.filter { it.javaMethodName == "func2" }
+        assertEquals(2, func2Issues.size)
+        assertJavaParameterInternalKotlinIssue2(func2Issues.single { it.parameterIndices == listOf(1) })
+        assertJavaParameterInternalKotlinIssue3(
+            func2Issues.single { it.parameterIndices == listOf(3) },
+            param3StartLine
+        )
     }
 
     @Test
@@ -118,18 +153,7 @@ class KotlinWithJavaProcessorTest {
         runWithCompilerEnv("resources@javaParameterInternalKotlin/nestedGeneric") { env ->
             val processor = InternalExposedProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
-            val issues = collectIssues<JavaParameterInternalKotlinIssue>(this)
-            assertEquals(2, issues.size)
-            assertTrue(issues.all { it.affectedFiles.size == 2 && it.javaClassFqName == "JavaClass" })
-            val issue0 = issues[0]
-            val issue1 = issues[1]
-            if (issue0.javaMethodName == "func") {
-                assertJavaParameterInternalKotlinIssue1(issue0)
-                assertJavaParameterInternalKotlinIssue2(issue1)
-            } else {
-                assertJavaParameterInternalKotlinIssue1(issue1)
-                assertJavaParameterInternalKotlinIssue2(issue0)
-            }
+            assertJavaParameterIssues(collectIssues<JavaParameterInternalKotlinIssue>(this), 9)
         }
     }
 
@@ -138,18 +162,7 @@ class KotlinWithJavaProcessorTest {
         runWithCompilerEnv("resources@javaParameterInternalKotlin/generic") { env ->
             val processor = InternalExposedProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
-            val issues = collectIssues<JavaParameterInternalKotlinIssue>(this)
-            assertEquals(2, issues.size)
-            assertTrue(issues.all { it.affectedFiles.size == 2 && it.javaClassFqName == "JavaClass" })
-            val issue0 = issues[0]
-            val issue1 = issues[1]
-            if (issue0.javaMethodName == "func") {
-                assertJavaParameterInternalKotlinIssue1(issue0)
-                assertJavaParameterInternalKotlinIssue2(issue1)
-            } else {
-                assertJavaParameterInternalKotlinIssue1(issue1)
-                assertJavaParameterInternalKotlinIssue2(issue0)
-            }
+            assertJavaParameterIssues(collectIssues<JavaParameterInternalKotlinIssue>(this), 9)
         }
     }
 
@@ -158,18 +171,7 @@ class KotlinWithJavaProcessorTest {
         runWithCompilerEnv("resources@javaParameterInternalKotlin/normal") { env ->
             val processor = InternalExposedProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
-            val issues = collectIssues<JavaParameterInternalKotlinIssue>(this)
-            assertEquals(2, issues.size)
-            assertTrue(issues.all { it.affectedFiles.size == 2 && it.javaClassFqName == "JavaClass" })
-            val issue0 = issues[0]
-            val issue1 = issues[1]
-            if (issue0.javaMethodName == "func") {
-                assertJavaParameterInternalKotlinIssue1(issue0)
-                assertJavaParameterInternalKotlinIssue2(issue1)
-            } else {
-                assertJavaParameterInternalKotlinIssue1(issue1)
-                assertJavaParameterInternalKotlinIssue2(issue0)
-            }
+            assertJavaParameterIssues(collectIssues<JavaParameterInternalKotlinIssue>(this))
         }
     }
 

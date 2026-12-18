@@ -157,34 +157,15 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
         private fun PsiType.requiresNullabilityAnnotation(): Boolean =
             this !is PsiPrimitiveType && this != PsiTypes.voidType()
 
-        private fun PsiField.hasMissingNullabilityAnnotation(): Boolean {
-            if (this is PsiEnumConstant) return false
-            if (isInNullMarkedScope()) return false
+        private fun PsiField.missingNullabilityLine(): Int? {
+            if (this is PsiEnumConstant) return null
+            if (isInNullMarkedScope()) return null
             val fieldType = type
-            if (!fieldType.requiresNullabilityAnnotation()) return false
+            if (!fieldType.requiresNullabilityAnnotation()) return null
             val annotated = annotations.any(::isNullabilityAnnotation) ||
                 fieldType.annotations.any(::isNullabilityAnnotation)
-            return !annotated
-        }
-
-        private fun PsiMethod.hasMissingNullabilityAnnotation(): Boolean {
-            if (isInNullMarkedScope()) return false
-            if (!isConstructor) {
-                val returnType = returnType
-                if (returnType != null && returnType.requiresNullabilityAnnotation()) {
-                    val annotated = annotations.any(::isNullabilityAnnotation) ||
-                        returnType.annotations.any(::isNullabilityAnnotation)
-                    if (!annotated) return true
-                }
-            }
-            for (parameter in parameterList.parameters) {
-                val parameterType = parameter.type
-                if (!parameterType.requiresNullabilityAnnotation()) continue
-                val annotated = parameter.annotations.any(::isNullabilityAnnotation) ||
-                    parameterType.annotations.any(::isNullabilityAnnotation)
-                if (!annotated) return true
-            }
-            return false
+            if (annotated) return null
+            return nameIdentifier?.startLine ?: startLine
         }
     }
 
@@ -192,27 +173,61 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
     override fun process(file: PsiJavaFile) {
         file.accept(object: JavaRecursiveElementVisitor() {
             override fun visitMethod(method: PsiMethod) {
-                if (method.hasMissingNullabilityAnnotation()) {
-                    context.reportIssue(
-                        MissingNullabilityAnnotationIssue(
-                            file.filePath,
-                            method.containingClass?.qualifiedName,
-                            method.name,
-                            method.startLine
+                if (!method.isInNullMarkedScope()) {
+                    if (!method.isConstructor) {
+                        val returnType = method.returnType
+                        if (returnType != null && returnType.requiresNullabilityAnnotation()) {
+                            val annotated = method.annotations.any(::isNullabilityAnnotation) ||
+                                returnType.annotations.any(::isNullabilityAnnotation)
+                            if (!annotated) {
+                                val position = method.returnTypeElement?.startLine
+                                    ?: method.nameIdentifier?.startLine
+                                    ?: method.startLine
+                                context.reportIssue(
+                                    MissingNullabilityAnnotationIssue(
+                                        file.filePath,
+                                        method.containingClass?.qualifiedName,
+                                        method.name,
+                                        position,
+                                        "return"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    for ((index, parameter) in method.parameterList.parameters.withIndex()) {
+                        val parameterType = parameter.type
+                        if (!parameterType.requiresNullabilityAnnotation()) continue
+                        val annotated = parameter.annotations.any(::isNullabilityAnnotation) ||
+                            parameterType.annotations.any(::isNullabilityAnnotation)
+                        if (annotated) continue
+                        val position = parameter.nameIdentifier?.startLine ?: parameter.startLine
+                        context.reportIssue(
+                            MissingNullabilityAnnotationIssue(
+                                file.filePath,
+                                method.containingClass?.qualifiedName,
+                                method.name,
+                                position,
+                                "parameter",
+                                index,
+                                parameter.name
+                            )
                         )
-                    )
+                    }
                 }
                 super.visitMethod(method)
             }
 
             override fun visitField(field: PsiField) {
-                if (field.hasMissingNullabilityAnnotation()) {
+                val position = field.missingNullabilityLine()
+                if (position != null) {
                     context.reportIssue(
                         MissingNullabilityAnnotationIssue(
                             file.filePath,
                             field.containingClass?.qualifiedName,
                             field.name,
-                            field.startLine
+                            position,
+                            "field"
                         )
                     )
                 }

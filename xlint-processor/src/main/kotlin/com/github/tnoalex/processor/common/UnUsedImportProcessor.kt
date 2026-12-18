@@ -4,6 +4,7 @@ import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.common.UnusedImportIssue
 import com.github.tnoalex.processor.utils.refCanNotResolveWarn
 import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
+import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
@@ -29,11 +30,13 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
         val importList = PsiTreeUtil.getChildOfType(file, PsiImportList::class.java) ?: return
         val importRefs = HashSet<PsiElement>()
         val importsMap = HashMap<PsiElement, String>()
+        val importPositions = HashMap<PsiElement, Int>()
 
         importList.importStatements.forEach {
             it.importReference?.resolve()?.let { r ->
                 importRefs.add(r)
                 importsMap[r] = it.text.removePrefix("import").trim()
+                importPositions[r] = it.startLine
             }
         }
         file.acceptChildren(object : JavaRecursiveElementVisitor() {
@@ -53,11 +56,17 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
             }
         })
         if (importRefs.isNotEmpty()) {
-            context.reportIssue(
-                UnusedImportIssue(
-                    hashSetOf(file.virtualFile.path),
-                    importRefs.map { importsMap[it]!! })
-            )
+            importRefs.forEach { importRef ->
+                val importText = importsMap[importRef] ?: return@forEach
+                val position = importPositions[importRef] ?: return@forEach
+                context.reportIssue(
+                    UnusedImportIssue(
+                        hashSetOf(file.virtualFile.path),
+                        listOf(importText),
+                        position
+                    )
+                )
+            }
         }
     }
 
@@ -66,23 +75,26 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
         val importList = PsiTreeUtil.getChildOfType(file, KtImportList::class.java) ?: return
         val importsRefs = HashSet<PsiElement>()
         val importsMap = HashMap<PsiElement, String>()
+        val importPositions = HashMap<PsiElement, Int>()
         importList.accept(object : KtTreeVisitorVoid() {
             override fun visitReferenceExpression(expression: KtReferenceExpression) {
-                val parentText =
-                    PsiTreeUtil.getParentOfType(expression, KtImportDirective::class.java)!!.text.removePrefix("import")
-                        .trim()
+                val directive = PsiTreeUtil.getParentOfType(expression, KtImportDirective::class.java)!!
+                val parentText = directive.text.removePrefix("import")
+                    .trim()
                 if (parentText.contains("*")) { // import ccc.xxx.*
                     val lastPackage = parentText.removeSuffix(".*").split(".").last()
                     if (expression.text != lastPackage) return
                     (expression.references.first().resolve() as? PsiPackage)?.let {
                         importsRefs.add(it)
                         importsMap[it] = parentText
+                        importPositions[it] = directive.startLine
                     }
                 }
                 if (parentText.endsWith(expression.text)) { // import ccc.xx.AA
                     expression.references.first().resolve()?.let {
                         importsRefs.add(it)
                         importsMap[it] = parentText
+                        importPositions[it] = directive.startLine
                     }
                 }
             }
@@ -110,11 +122,17 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
             }
         })
         if (importsRefs.isNotEmpty()) {
-            context.reportIssue(
-                UnusedImportIssue(
-                    hashSetOf(file.virtualFilePath),
-                    importsRefs.map { importsMap[it]!! })
-            )
+            importsRefs.forEach { importRef ->
+                val importText = importsMap[importRef] ?: return@forEach
+                val position = importPositions[importRef] ?: return@forEach
+                context.reportIssue(
+                    UnusedImportIssue(
+                        hashSetOf(file.virtualFilePath),
+                        listOf(importText),
+                        position
+                    )
+                )
+            }
         }
     }
 

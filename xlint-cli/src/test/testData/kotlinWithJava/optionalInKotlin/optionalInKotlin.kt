@@ -12,7 +12,12 @@ class Opt {
 
     fun set(value: Optional<String>) {} // EXPECT: 3
 
-    var wrapped: List<Optional<String>> = emptyList() // EXPECT: 4
+    fun setTwo(
+        first: Optional<String>, // EXPECT: 4
+        second: Optional<String> // EXPECT: 5
+    ) {}
+
+    var wrapped: List<Optional<String>> = emptyList() // EXPECT: 6
 
     var plain: String = ""
 
@@ -20,8 +25,8 @@ class Opt {
 }
 
 class CtorOpt(
-    val ctorName: Optional<String>, // EXPECT: 5
-    val ctorWrapped: List<Optional<String>>, // EXPECT: 6
+    val ctorName: Optional<String>, // EXPECT: 7
+    val ctorWrapped: List<Optional<String>>, // EXPECT: 8
     val plainName: String
 )
 // EXPECTATIONS:
@@ -41,15 +46,29 @@ class CtorOpt(
 //   functionName: set
 //   parameterIndices:
 //     - 0
-// 4: PropertyIsOptionalIssue
+// 4: ParameterOptionalIssue
+//   affectedFiles:
+//     - opt/Opt.kt
+//   classFqName: opt.Opt
+//   functionName: setTwo
+//   parameterIndices:
+//     - 0
+// 5: ParameterOptionalIssue
+//   affectedFiles:
+//     - opt/Opt.kt
+//   classFqName: opt.Opt
+//   functionName: setTwo
+//   parameterIndices:
+//     - 1
+// 6: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: wrapped
-// 5: PropertyIsOptionalIssue
+// 7: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: ctorName
-// 6: PropertyIsOptionalIssue
+// 8: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: ctorWrapped

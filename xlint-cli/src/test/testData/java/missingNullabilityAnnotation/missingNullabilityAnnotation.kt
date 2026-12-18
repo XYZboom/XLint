@@ -73,12 +73,15 @@ public class Example {
     public Example(String name, int count) { // EXPECT: 1
     }
 
+    public void twoMissingParams(String first, List<String> second) { // EXPECT: 2 // EXPECT: 3
+    }
+
     @NotNull
     public String annotatedReturn() { // OK: JetBrains @NotNull is recognized
         return "";
     }
 
-    public String missingReturn() { // EXPECT: 2
+    public String missingReturn() { // EXPECT: 4
         return "";
     }
 
@@ -90,10 +93,10 @@ public class Example {
     public void annotatedParam(@Nullable String name) { // OK: void return has no nullability position
     }
 
-    public void missingParam(String name) { // EXPECT: 3
+    public void missingParam(String name) { // EXPECT: 5
     }
 
-    public void partiallyAnnotated(@NotNull String first, String second) { // EXPECT: 4
+    public void partiallyAnnotated(@NotNull String first, String second) { // EXPECT: 6
     }
 
     public void primitiveOnly(int count, long total) { // OK: primitives need no annotation
@@ -120,18 +123,18 @@ public class Example {
     public void lombokNonNullParam(@NonNull String value) { // OK: Lombok annotation is recognized
     }
 
-    @Deprecated // EXPECT: 5
-    public String deprecatedButMissing() {
+    @Deprecated
+    public String deprecatedButMissing() { // EXPECT: 7
         return "";
     }
 
-    @NotNull // EXPECT: 6
-    public List<String> returnAnnotatedButParamMissing(String value) {
+    @NotNull
+    public List<String> returnAnnotatedButParamMissing(String value) { // EXPECT: 8
         return null;
     }
 
-    @annos.CustomNullable // EXPECT: 7
-    public String customNullableReturn() {
+    @annos.CustomNullable
+    public String customNullableReturn() { // EXPECT: 9
         return "";
     }
 
@@ -182,14 +185,14 @@ class UnresolvedAnnotationExample {
     public UnresolvedAnnotationExample(@Nullable String name) { // OK: unresolved import resolves via FQN import
     }
 
-    public void missing(String name) { // EXPECT: 9
+    public void missing(String name) { // EXPECT: 13
     }
 }
 // FILE: demo/UnmarkedExample.java
 package demo;
 
 class UnmarkedExample {
-    public String missingInUnmarkedClass() { // EXPECT: 8
+    public String missingInUnmarkedClass() { // EXPECT: 12
         return "";
     }
 }
@@ -199,53 +202,90 @@ class UnmarkedExample {
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: Example
+//   parameterIndex: 0
+//   parameterName: name
+//   target: parameter
 // 2: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: missingReturn
+//   functionName: twoMissingParams
+//   parameterIndex: 0
+//   parameterName: first
+//   target: parameter
 // 3: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: missingParam
+//   functionName: twoMissingParams
+//   parameterIndex: 1
+//   parameterName: second
+//   target: parameter
 // 4: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: partiallyAnnotated
+//   functionName: missingReturn
+//   target: return
 // 5: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: deprecatedButMissing
+//   functionName: missingParam
+//   parameterIndex: 0
+//   parameterName: name
+//   target: parameter
 // 6: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: returnAnnotatedButParamMissing
+//   functionName: partiallyAnnotated
+//   parameterIndex: 1
+//   parameterName: second
+//   target: parameter
 // 7: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
-//   functionName: customNullableReturn
+//   functionName: deprecatedButMissing
+//   target: return
 // 8: MissingNullabilityAnnotationIssue
 //   affectedFiles:
-//     - demo/UnmarkedExample.java
-//   classFqName: demo.UnmarkedExample
-//   functionName: missingInUnmarkedClass
+//     - demo/Example.java
+//   classFqName: demo.Example
+//   functionName: returnAnnotatedButParamMissing
+//   parameterIndex: 0
+//   parameterName: value
+//   target: parameter
 // 9: MissingNullabilityAnnotationIssue
 //   affectedFiles:
-//     - demo/UnresolvedAnnotationExample.java
-//   classFqName: demo.UnresolvedAnnotationExample
-//   functionName: missing
+//     - demo/Example.java
+//   classFqName: demo.Example
+//   functionName: customNullableReturn
+//   target: return
 // 10: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: missingField
+//   target: field
 // 11: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: missingListField
+//   target: field
+// 12: MissingNullabilityAnnotationIssue
+//   affectedFiles:
+//     - demo/UnmarkedExample.java
+//   classFqName: demo.UnmarkedExample
+//   functionName: missingInUnmarkedClass
+//   target: return
+// 13: MissingNullabilityAnnotationIssue
+//   affectedFiles:
+//     - demo/UnresolvedAnnotationExample.java
+//   classFqName: demo.UnresolvedAnnotationExample
+//   functionName: missing
+//   parameterIndex: 0
+//   parameterName: name
+//   target: parameter

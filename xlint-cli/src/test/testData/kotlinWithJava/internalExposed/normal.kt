@@ -1,12 +1,12 @@
 // PROCESSOR: com.github.tnoalex.processor.kotlin.withJava.InternalExposedProcessor
 
 // FILE: java/UseInternalInJava0.java
-package internaltest.java; // EXPECT-FILE: 1
+package internaltest.java;
 
 import internaltest.kotlin.InternalInterfaceInKotlin;
 import internaltest.kotlin.InternalOpenClassInKotlin;
 
-public class UseInternalInJava0 extends InternalOpenClassInKotlin{
+public class UseInternalInJava0 extends InternalOpenClassInKotlin{ // EXPECT: 1
 
      class UseInternalInterfaceInJava implements InternalInterfaceInKotlin{
 
@@ -16,21 +16,21 @@ public class UseInternalInJava0 extends InternalOpenClassInKotlin{
     }
 }
 // FILE: java/UseInternalInJava1.java
-package internaltest.java; // EXPECT-FILE: 2
+package internaltest.java;
 
 
 import internaltest.kotlin.InternalAbstractClassInKotlin;
 import internaltest.kotlin.InternalInterfaceInKotlin;
 
-public class UseInternalInJava1 extends InternalAbstractClassInKotlin implements InternalInterfaceInKotlin{
+public class UseInternalInJava1 extends InternalAbstractClassInKotlin implements InternalInterfaceInKotlin{ // EXPECT: 2 // EXPECT: 3
 
 }
 // FILE: java/UseInternalInJava2.java
-package internaltest.java; // EXPECT-FILE: 3
+package internaltest.java;
 
 import internaltest.kotlin.InternalInterfaceInKotlin;
 
-public interface UseInternalInJava2 extends InternalInterfaceInKotlin {
+public interface UseInternalInJava2 extends InternalInterfaceInKotlin { // EXPECT: 4
 
 }
 // FILE: kotlin/InternalAbstractClassInKotlin.kt
@@ -59,12 +59,17 @@ internal open class InternalOpenClassInKotlin {
 //   affectedFiles:
 //     - java/UseInternalInJava1.java
 //     - kotlin/InternalAbstractClassInKotlin.kt
-//     - kotlin/InternalInterfaceInKotlin.kt
 //   exposedTypes:
 //     - internaltest.kotlin.InternalAbstractClassInKotlin
-//     - internaltest.kotlin.InternalInterfaceInKotlin
 //   javaClassFqName: internaltest.java.UseInternalInJava1
 // 3: JavaExtendOrImplInternalKotlinIssue
+//   affectedFiles:
+//     - java/UseInternalInJava1.java
+//     - kotlin/InternalInterfaceInKotlin.kt
+//   exposedTypes:
+//     - internaltest.kotlin.InternalInterfaceInKotlin
+//   javaClassFqName: internaltest.java.UseInternalInJava1
+// 4: JavaExtendOrImplInternalKotlinIssue
 //   affectedFiles:
 //     - java/UseInternalInJava2.java
 //     - kotlin/InternalInterfaceInKotlin.kt

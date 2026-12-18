@@ -9,7 +9,7 @@ public class JavaClass {
     }
 
     public void func2(KtNotInternal ktNotInternal, JavaGeneric<KtGeneric<JavaGeneric<KtInternal>>> ktInternal, // EXPECT: 2
-                      int p, JavaGeneric<KtGeneric<JavaGeneric<KtGeneric<KtInternal2>> ktInternal2) {
+                      int p, JavaGeneric<KtGeneric<JavaGeneric<KtGeneric<KtInternal2>> ktInternal2) { // EXPECT: 3
     }
 }
 // FILE: JavaGeneric.java
@@ -39,7 +39,15 @@ class KtGeneric<T>
 //     - KtInternal.kt
 //   javaClassFqName: JavaClass
 //   javaMethodName: func2
-//   kotlinClassNames: [["KtInternal"],["KtInternal2"]]
+//   kotlinClassNames: [["KtInternal"]]
 //   parameterIndices:
 //     - 1
+// 3: JavaParameterInternalKotlinIssue
+//   affectedFiles:
+//     - JavaClass.java
+//     - KtInternal.kt
+//   javaClassFqName: JavaClass
+//   javaMethodName: func2
+//   kotlinClassNames: [["KtInternal2"]]
+//   parameterIndices:
 //     - 3

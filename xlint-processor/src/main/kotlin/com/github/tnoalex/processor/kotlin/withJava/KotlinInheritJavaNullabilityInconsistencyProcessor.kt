@@ -56,26 +56,37 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             val javaParameters = javaFunction.valueParameters
             if (kotlinParameters.size != javaParameters.size) return
 
-            val inconsistentParameters = mutableListOf<Int>()
+            val classFqName = function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class"
+            val functionName = function.name ?: "anonymous kotlin function"
             for (index in kotlinParameters.indices) {
                 val kotlinType = kotlinParameters[index].returnType
                 val javaType = javaParameters[index].returnType
                 if (!kotlinType.isNullable && isNullableOrPlatform(javaType)) {
-                    inconsistentParameters.add(index)
+                    val position = function.valueParameters[index].startLine
+                    context.reportIssue(
+                        KotlinInheritJavaNullabilityInconsistencyIssue(
+                            function.filePath,
+                            classFqName,
+                            functionName,
+                            position,
+                            listOf(index),
+                            false
+                        )
+                    )
                 }
             }
             val returnTypeInconsistent =
                 !kotlinSymbol.returnType.isNullable && isNullableOrPlatform(javaFunction.returnType)
-
-            if (inconsistentParameters.isNotEmpty() || returnTypeInconsistent) {
+            if (returnTypeInconsistent) {
+                val position = function.typeReference?.startLine ?: function.startLine
                 context.reportIssue(
                     KotlinInheritJavaNullabilityInconsistencyIssue(
                         function.filePath,
-                        function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class",
-                        function.name ?: "anonymous kotlin function",
-                        function.startLine,
-                        inconsistentParameters,
-                        returnTypeInconsistent
+                        classFqName,
+                        functionName,
+                        position,
+                        emptyList(),
+                        true
                     )
                 )
             }

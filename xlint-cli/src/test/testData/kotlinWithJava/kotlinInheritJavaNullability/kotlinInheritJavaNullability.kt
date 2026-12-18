@@ -11,6 +11,10 @@ public class JavaBase {
     public String platformReturn() {
         return "";
     }
+
+    public String platformBoth(String first, String second) {
+        return "";
+    }
 }
 // FILE: kotlin/Sub.kt
 package inherit.kotlin
@@ -23,6 +27,11 @@ class Sub : JavaBase() {
     override fun platformParam2(value: String?) {}
 
     override fun platformReturn(): String = "" // EXPECT: 2
+
+    override fun platformBoth(
+        first: String, // EXPECT: 3
+        second: String // EXPECT: 4
+    ): String = "" // EXPECT: 5
 }
 // EXPECTATIONS:
 // 1: KotlinInheritJavaNullabilityInconsistencyIssue
@@ -38,5 +47,28 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformReturn
+//   parameterIndices: []
+//   returnTypeInconsistent: true
+// 3: KotlinInheritJavaNullabilityInconsistencyIssue
+//   affectedFiles:
+//     - kotlin/Sub.kt
+//   classFqName: inherit.kotlin.Sub
+//   functionName: platformBoth
+//   parameterIndices:
+//     - 0
+//   returnTypeInconsistent: false
+// 4: KotlinInheritJavaNullabilityInconsistencyIssue
+//   affectedFiles:
+//     - kotlin/Sub.kt
+//   classFqName: inherit.kotlin.Sub
+//   functionName: platformBoth
+//   parameterIndices:
+//     - 1
+//   returnTypeInconsistent: false
+// 5: KotlinInheritJavaNullabilityInconsistencyIssue
+//   affectedFiles:
+//     - kotlin/Sub.kt
+//   classFqName: inherit.kotlin.Sub
+//   functionName: platformBoth
 //   parameterIndices: []
 //   returnTypeInconsistent: true
