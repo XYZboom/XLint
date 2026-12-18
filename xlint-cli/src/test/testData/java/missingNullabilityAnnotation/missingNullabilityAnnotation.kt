@@ -73,7 +73,7 @@ public class Example {
     public Example(String name, int count) { // EXPECT: 1
     }
 
-    public void twoMissingParams(String first, List<String> second) { // EXPECT: 2 // EXPECT: 3
+    public void twoMissingParams(String first, List<String> second) { // EXPECT: 2, 3
     }
 
     @NotNull

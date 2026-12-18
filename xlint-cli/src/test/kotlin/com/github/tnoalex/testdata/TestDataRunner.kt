@@ -183,6 +183,7 @@ object TestDataRunner {
         )
 
         val definitionLines = ArrayList<String>()
+        val pendingMarkers = LinkedHashMap<Pair<String, Int>, MutableList<String>>()
         for ((index, plan) in plans.withIndex()) {
             val id = (index + 1).toString()
             val lines = linesByPath[plan.hostFile]
@@ -196,7 +197,7 @@ object TestDataRunner {
                             "(${lines.size} lines) for test data file ${data.file}"
                     )
                 }
-                appendMarker(lines[plan.startLine - 1], "EXPECT", id)
+                pendingMarkers.getOrPut(plan.hostFile to (plan.startLine - 1)) { ArrayList() }.add(id)
             } else {
                 if (lines.isEmpty()) lines.add(EditableLine("", ""))
                 val lineIndex = lines.indexOfFirst { it.text.isNotBlank() }.takeIf { it >= 0 } ?: 0
@@ -220,6 +221,10 @@ object TestDataRunner {
                 appendAnchor(secondaryLines[secondaryLine - 1], "callee_$id")
             }
             definitionLines.addAll(buildDefinitionLines(id, plan.issueMap))
+        }
+        for ((key, ids) in pendingMarkers) {
+            val (hostFile, lineIndex) = key
+            appendMarker(linesByPath.getValue(hostFile)[lineIndex], "EXPECT", ids.joinToString(", "))
         }
 
         val updatedContents = LinkedHashMap<String, String>()

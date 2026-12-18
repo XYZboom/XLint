@@ -1,7 +1,7 @@
 // PROCESSOR: com.github.tnoalex.processor.kotlin.withJava.InternalExposedProcessor
 
 // FILE: A.java
-public class A extends B<KtInternal> implements IC<IKtInternal0> { // EXPECT: 1 // EXPECT: 2
+public class A extends B<KtInternal> implements IC<IKtInternal0> { // EXPECT: 1, 2
 }
 
 class B<T> {}

@@ -8,7 +8,7 @@ public class JavaClass {
     public void func1(KtNotInternal ktNotInternal) {
     }
 
-    public void func2(KtNotInternal ktNotInternal, KtInternal ktInternal, int p, KtInternal2 ktInternal2) { // EXPECT: 2 // EXPECT: 3
+    public void func2(KtNotInternal ktNotInternal, KtInternal ktInternal, int p, KtInternal2 ktInternal2) { // EXPECT: 2, 3
     }
 }
 // FILE: KtInternal.kt

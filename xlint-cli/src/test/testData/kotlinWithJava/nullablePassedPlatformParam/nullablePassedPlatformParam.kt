@@ -30,7 +30,7 @@ fun main() {
     val a: A? = A()
     A.func(a)
     A.func1(a) // EXPECT: 1
-    A.func3(a, null) // EXPECT: 2 // EXPECT: 3
+    A.func3(a, null) // EXPECT: 2, 3
     A.func2(null) // EXPECT: 4
 }
 // EXPECTATIONS:
