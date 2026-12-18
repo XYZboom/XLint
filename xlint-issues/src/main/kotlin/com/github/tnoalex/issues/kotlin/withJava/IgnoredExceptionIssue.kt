@@ -11,7 +11,7 @@ class IgnoredExceptionIssue(
     affectedFile: String,
     content: String?,
     val ignoredExceptions: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     var calledByJava: Boolean
 ) : Issue(
     XLintIssueBundle.message("issue.name.IgnoredExceptionIssue"),
@@ -19,7 +19,8 @@ class IgnoredExceptionIssue(
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -29,7 +30,6 @@ class IgnoredExceptionIssue(
         other as IgnoredExceptionIssue
 
         if (ignoredExceptions != other.ignoredExceptions) return false
-        if (startLine != other.startLine) return false
 
         return true
     }
@@ -37,7 +37,6 @@ class IgnoredExceptionIssue(
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + ignoredExceptions.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

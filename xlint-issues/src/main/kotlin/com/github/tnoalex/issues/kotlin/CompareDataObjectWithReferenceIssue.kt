@@ -11,14 +11,15 @@ class CompareDataObjectWithReferenceIssue(
     content: String?,
     val leftPropertyFqName: String,
     val rightPropertyFqName: String,
-    val startLine: Int
+    startPosition: Pair<Int, Int>
 ) : Issue(
     XLintIssueBundle.message("issue.name.CompareDataObjectWithReferenceIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -29,7 +30,6 @@ class CompareDataObjectWithReferenceIssue(
 
         if (leftPropertyFqName != other.leftPropertyFqName) return false
         if (rightPropertyFqName != other.rightPropertyFqName) return false
-        if (startLine != other.startLine) return false
 
         return true
     }
@@ -38,7 +38,6 @@ class CompareDataObjectWithReferenceIssue(
         var result = super.hashCode()
         result = 31 * result + leftPropertyFqName.hashCode()
         result = 31 * result + rightPropertyFqName.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

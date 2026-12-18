@@ -1,9 +1,9 @@
 package com.github.tnoalex.processor.kotlin
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.ImplicitSingleExprFunctionIssue
 import com.github.tnoalex.processor.utils.nameCanNotResolveWarn
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.xyzboom.xlint.XLintContext
@@ -63,7 +63,7 @@ class ImplicitSingleExprFunctionProcessor : IKotlinProcessor {
                                 ""
                             }
                         },
-                        function.startLine
+                        function.startPosition
                     )
                 )
             }

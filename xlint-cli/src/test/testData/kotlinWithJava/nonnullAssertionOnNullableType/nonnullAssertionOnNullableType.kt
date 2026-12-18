@@ -19,3 +19,4 @@ fun main() {
 //   affectedFiles:
 //     - B.kt
 //   content: A.func()!!
+//   startColumn: 5

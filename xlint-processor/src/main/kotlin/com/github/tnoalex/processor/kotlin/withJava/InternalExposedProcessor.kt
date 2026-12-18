@@ -89,7 +89,7 @@ class InternalExposedProcessor : IJavaProcessor {
                         },
                         method.containingClass?.qualifiedName ?: "anonymous java class name",
                         method.name,
-                        parameter.nameIdentifier?.startLine ?: parameter.startLine,
+                        parameter.nameIdentifier?.startPosition ?: parameter.startPosition,
                         listOf(index),
                         listOf(
                             exposedTypes.map {
@@ -120,7 +120,7 @@ class InternalExposedProcessor : IJavaProcessor {
                         },
                         method.containingClass?.qualifiedName ?: "anonymous java class name",
                         method.name,
-                        method.returnTypeElement?.startLine ?: method.startLine,
+                        method.returnTypeElement?.startPosition ?: method.startPosition,
                         exposedTypes.map {
                             it.qualifiedName ?: "anonymous kotlin class name"
                         }.toSet()
@@ -136,9 +136,9 @@ class InternalExposedProcessor : IJavaProcessor {
                 val exposedTypes = mutableListOf<PsiClass>()
                 collectRecursively(type, exposedTypes, ::isKtInternal)
                 if (exposedTypes.isEmpty()) return
-                val position = ref?.startLine
-                    ?: aClass.nameIdentifier?.startLine
-                    ?: aClass.startLine
+                val position = ref?.startPosition
+                    ?: aClass.nameIdentifier?.startPosition
+                    ?: aClass.startPosition
                 context.reportIssue(
                     JavaExtendOrImplInternalKotlinIssue(
                         hashSetOf(aClass.filePath).apply {

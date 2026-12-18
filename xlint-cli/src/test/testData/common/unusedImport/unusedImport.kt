@@ -54,20 +54,24 @@ public class UnusedImportJava2 {
 // 1: UnusedImportIssue
 //   affectedFiles:
 //     - pkg0/UnusedImport0.kt
+//   startColumn: 1
 //   unusedImports:
 //     - unusedimport.pkg2.*
 // 2: UnusedImportIssue
 //   affectedFiles:
 //     - pkg0/UnusedImport0.kt
+//   startColumn: 1
 //   unusedImports:
 //     - java.util.jar.*
 // 3: UnusedImportIssue
 //   affectedFiles:
 //     - pkg1/UnUsedImportJava.java
+//   startColumn: 1
 //   unusedImports:
 //     - java.util.concurrent.*;
 // 4: UnusedImportIssue
 //   affectedFiles:
 //     - pkg2/UnusedImport2.kt
+//   startColumn: 1
 //   unusedImports:
 //     - unusedimport.pkg1.UnusedImport1

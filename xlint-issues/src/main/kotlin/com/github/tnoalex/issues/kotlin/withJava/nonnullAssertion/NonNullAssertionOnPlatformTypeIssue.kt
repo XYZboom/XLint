@@ -5,13 +5,13 @@ import com.github.tnoalex.issues.*
 class NonNullAssertionOnPlatformTypeIssue(
     affectedFile: String,
     content: String,
-    startLine: Int,
+    startPosition: Pair<Int, Int>,
 ) : NonNullAssertionIssue(
     XLintIssueBundle.message("issue.name.NonNullAssertionOnPlatformTypeIssue"),
     affectedFile,
     content,
     normal,
-    startLine
+    startPosition
 ) {
     companion object {
         @JvmStatic

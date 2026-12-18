@@ -25,3 +25,4 @@ class KotlinApi {
 //   content: platformValue
 //   kotlinFunctionName: nonNull
 //   parameterIndex: 0
+//   startColumn: 21

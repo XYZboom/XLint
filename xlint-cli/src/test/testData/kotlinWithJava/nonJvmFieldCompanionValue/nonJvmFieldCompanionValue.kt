@@ -20,3 +20,4 @@ class Test {
 //     - nonJvmFieldCompanionValue.kt
 //   content: "val strts = \"2222\""
 //   propertyName: nonJvmFieldCompanionValue.Test.Companion.strts
+//   startColumn: 9

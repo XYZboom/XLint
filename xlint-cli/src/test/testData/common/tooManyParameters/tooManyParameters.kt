@@ -61,13 +61,16 @@ fun funP1( // EXPECT: 3
 //     - pkg0/TooManyParams.java
 //   arity: 7
 //   functionSignature: test(Integer a,Boolean b,ArrayList<Integer> c,File d,Class<?> e,Double f,Float g)
+//   startColumn: 5
 // 2: ExcessiveParamsIssue
 //   affectedFiles:
 //     - pkg0/TooManyParams0.kt
 //   arity: 8
 //   functionSignature: toomanyparams.pkg0.TooManyParams0.funP0(p0,p1,p2,p3,p4,p5,p6,p7)
+//   startColumn: 5
 // 3: ExcessiveParamsIssue
 //   affectedFiles:
 //     - pkg1/TooManyParams1.kt
 //   arity: 8
 //   functionSignature: toomanyparams.pkg1.funP1(p0,p1,p2,p3,p4,p5,p6,p7)
+//   startColumn: 1

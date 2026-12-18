@@ -23,3 +23,4 @@ class KtGeneric<T>
 //   javaMethodName: func
 //   kotlinClassFqNames:
 //     - KtInternal
+//   startColumn: 12

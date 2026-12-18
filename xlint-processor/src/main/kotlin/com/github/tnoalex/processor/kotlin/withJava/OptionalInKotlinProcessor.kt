@@ -7,7 +7,7 @@ import com.github.tnoalex.issues.kotlin.withJava.optional.PropertyIsOptionalIssu
 import com.github.tnoalex.issues.kotlin.withJava.optional.ReturnOptionalIssue
 import com.github.tnoalex.processor.utils.checkAnyRecursively
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
+import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiElement
@@ -100,14 +100,14 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
         private fun KaSession.checkReturnType(function: KtNamedFunction) {
             val returnType = function.symbol.returnType
             if (checkAnyRecursively(returnType) { isOptional(it) }) {
-                val line = function.startLine
-                declarationLines.add(line)
+                val position = function.startPosition
+                declarationLines.add(position.first)
                 context.reportIssue(
                     ReturnOptionalIssue(
                         function.filePath,
                         function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class",
                         function.name ?: "anonymous kotlin function",
-                        line
+                        position
                     )
                 )
             }
@@ -120,14 +120,14 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
             for ((index, parameter) in valueParameters.withIndex()) {
                 val parameterType = parameter.symbol.returnType
                 if (checkAnyRecursively(parameterType) { isOptional(it) }) {
-                    val line = parameter.startLine
-                    declarationLines.add(line)
+                    val position = parameter.startPosition
+                    declarationLines.add(position.first)
                     context.reportIssue(
                         ParameterOptionalIssue(
                             function.filePath,
                             classFqName,
                             functionName,
-                            line,
+                            position,
                             listOf(index)
                         )
                     )
@@ -144,13 +144,13 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
         private fun KaSession.checkProperty(property: KtProperty) {
             val propertyType = property.symbol.returnType
             if (checkAnyRecursively(propertyType) { isOptional(it) }) {
-                val line = property.startLine
-                declarationLines.add(line)
+                val position = property.startPosition
+                declarationLines.add(position.first)
                 context.reportIssue(
                     PropertyIsOptionalIssue(
                         property.filePath,
                         property.name ?: "anonymous property",
-                        line,
+                        position,
                         property.isTopLevel,
                         property.isLocal
                     )
@@ -161,13 +161,13 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
         private fun KaSession.checkPropertyParameter(parameter: KtParameter) {
             val parameterType = parameter.symbol.returnType
             if (checkAnyRecursively(parameterType) { isOptional(it) }) {
-                val line = parameter.startLine
-                declarationLines.add(line)
+                val position = parameter.startPosition
+                declarationLines.add(position.first)
                 context.reportIssue(
                     PropertyIsOptionalIssue(
                         parameter.filePath,
                         parameter.name ?: "anonymous property",
-                        line
+                        position
                     )
                 )
             }
@@ -182,13 +182,14 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
             } ?: return
             if (symbol.callableId?.classId != OPTIONAL_CLASS_ID) return
             if (isDirectJavaOptionalArgument(expression)) return
-            val line = expression.startLine
+            val position = expression.startPosition
+            val line = position.first
             if (line == 0 || line in declarationLines || !expressionLines.add(line)) return
             context.reportIssue(
                 OptionalUsageIssue(
                     expression.filePath,
                     expression.text ?: "Optional",
-                    line
+                    position
                 )
             )
         }

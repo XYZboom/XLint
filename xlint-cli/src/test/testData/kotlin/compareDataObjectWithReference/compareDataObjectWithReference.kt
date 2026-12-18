@@ -28,3 +28,4 @@ fun createInstanceViaReflection(): DataObject {
 //   content: rdobject === dobject
 //   leftPropertyFqName: rdobject
 //   rightPropertyFqName: dobject
+//   startColumn: 13

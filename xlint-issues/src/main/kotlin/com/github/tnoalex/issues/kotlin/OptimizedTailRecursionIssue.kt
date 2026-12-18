@@ -7,7 +7,7 @@ class OptimizedTailRecursionIssue(
     affectedFile: String,
     functionFqName: String,
     valueParamList: List<String>,
-    startLine: Int
+    startPosition: Pair<Int, Int>
 ) : FunctionTypeIssue(
     XLintIssueBundle.message("issue.name.OptimizedTailRecursionIssue"),
     Severity.SUGGESTION,
@@ -17,7 +17,7 @@ class OptimizedTailRecursionIssue(
     null,
     functionFqName,
     valueParamList,
-    startLine
+    startPosition
 ) {
     companion object {
         @JvmStatic

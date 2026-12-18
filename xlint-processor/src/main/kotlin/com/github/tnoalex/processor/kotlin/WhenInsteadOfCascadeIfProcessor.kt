@@ -1,9 +1,9 @@
 package com.github.tnoalex.processor.kotlin
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.WhenInsteadOfCascadeIfIssue
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
@@ -42,7 +42,7 @@ class WhenInsteadOfCascadeIfProcessor : IKotlinProcessor {
                             expression.filePath,
                             expression.text,
                             cascadeDepth,
-                            expression.startLine
+                            expression.startPosition
                         )
                     )
                 }

@@ -11,7 +11,8 @@ import org.jetbrains.kotlin.psi.psiUtil.endOffset
 import org.jetbrains.kotlin.psi.psiUtil.startOffset
 
 /**
- * Returns the 1-based start line of this PSI element in its source file.
+ * Returns the 1-based start position (`line` to `column`) of this PSI element
+ * in its source file.
  *
  * This may be called for elements that come from a compiled library (for
  * example `calleeTarget.psi` for a Java method loaded from a JAR). Compiled
@@ -23,15 +24,16 @@ import org.jetbrains.kotlin.psi.psiUtil.startOffset
  * throws a [NullPointerException].
  *
  * Use this property for declaration-side locations that are not guaranteed to
- * belong to the analyzed source tree. It returns 0 when no source document is
- * available (compiled class files and non-local virtual files).
+ * belong to the analyzed source tree. It returns `0 to 0` when no source document
+ * is available (compiled class files and non-local virtual files).
  */
-val PsiElement.startLine: Int
+val PsiElement.startPosition: Pair<Int, Int>
     get() {
-        val virtualFile = sourceVirtualFileOrNull() ?: return 0
-        return fileDocumentManager.getDocument(virtualFile)
-            ?.getLineNumber(this.startOffset)
-            ?.let { it + 1 } ?: 0
+        val virtualFile = sourceVirtualFileOrNull() ?: return 0 to 0
+        val document = fileDocumentManager.getDocument(virtualFile) ?: return 0 to 0
+        val offset = startOffset
+        val line = document.getLineNumber(offset)
+        return (line + 1) to (offset - document.getLineStartOffset(line) + 1)
     }
 
 val PsiElement.endLine: Int

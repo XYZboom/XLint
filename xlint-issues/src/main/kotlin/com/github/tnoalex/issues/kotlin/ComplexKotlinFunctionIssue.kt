@@ -10,7 +10,7 @@ class ComplexKotlinFunctionIssue(
     affectedFile: String,
     functionFqName: String,
     valueParamList: List<String>,
-    startLine: Int,
+    startPosition: Pair<Int, Int>,
     val circleComplexity: Int
 ) : FunctionTypeIssue(
     XLintIssueBundle.message("issue.name.ComplexKotlinFunctionIssue"),
@@ -21,7 +21,7 @@ class ComplexKotlinFunctionIssue(
     null,
     functionFqName,
     valueParamList,
-    startLine
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

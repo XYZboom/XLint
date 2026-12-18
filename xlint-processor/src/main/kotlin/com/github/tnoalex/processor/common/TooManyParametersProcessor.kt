@@ -1,10 +1,10 @@
 package com.github.tnoalex.processor.common
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.common.ExcessiveParamsIssue
 import com.github.tnoalex.processor.utils.filePath
 import com.github.tnoalex.processor.utils.nameCanNotResolveWarn
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.JavaRecursiveElementVisitor
@@ -44,7 +44,7 @@ class TooManyParametersProcessor : IJavaProcessor, IKotlinProcessor {
                             ExcessiveParamsIssue(
                                 containingFile.virtualFile.path, name,
                                 parameterList.parameters.map { (it as PsiParameter).text },
-                                startLine,
+                                startPosition,
                                 parameterList.parameters.size
                             )
                         )
@@ -74,7 +74,7 @@ class TooManyParametersProcessor : IJavaProcessor, IKotlinProcessor {
                                         "unknown param"
                                     }
                                 },
-                                function.startLine,
+                                function.startPosition,
                                 valueParameters.size
                             )
                         )

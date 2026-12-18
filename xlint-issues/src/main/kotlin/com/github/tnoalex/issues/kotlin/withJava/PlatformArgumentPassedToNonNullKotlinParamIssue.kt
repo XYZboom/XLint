@@ -6,7 +6,7 @@ import com.github.tnoalex.issues.*
 class PlatformArgumentPassedToNonNullKotlinParamIssue(
     affectedFile: String,
     content: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val kotlinFunctionName: String,
     val parameterIndex: Int
 ) : Issue(
@@ -15,7 +15,8 @@ class PlatformArgumentPassedToNonNullKotlinParamIssue(
     normal,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     companion object {
         @JvmStatic
@@ -27,8 +28,8 @@ class PlatformArgumentPassedToNonNullKotlinParamIssue(
         if (javaClass != other?.javaClass) return false
         if (!super.equals(other)) return false
         other as PlatformArgumentPassedToNonNullKotlinParamIssue
-        return startLine == other.startLine && kotlinFunctionName == other.kotlinFunctionName && parameterIndex == other.parameterIndex
+        return kotlinFunctionName == other.kotlinFunctionName && parameterIndex == other.parameterIndex
     }
 
-    override fun hashCode(): Int = 31 * (31 * (31 * super.hashCode() + startLine) + kotlinFunctionName.hashCode()) + parameterIndex
+    override fun hashCode(): Int = 31 * (31 * (31 * super.hashCode() + kotlinFunctionName.hashCode())) + parameterIndex
 }

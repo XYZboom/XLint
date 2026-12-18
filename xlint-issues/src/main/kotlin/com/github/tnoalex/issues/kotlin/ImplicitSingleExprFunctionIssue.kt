@@ -11,7 +11,7 @@ class ImplicitSingleExprFunctionIssue(
     content: String,
     functionFqName: String,
     valueParamList: List<String>,
-    startLine: Int
+    startPosition: Pair<Int, Int>
 ) : FunctionTypeIssue(
     XLintIssueBundle.message("issue.name.ImplicitSingleExprFunctionIssue"),
     Severity.CODE_SMELL,
@@ -21,5 +21,5 @@ class ImplicitSingleExprFunctionIssue(
     content,
     functionFqName,
     valueParamList,
-    startLine
+    startPosition
 )

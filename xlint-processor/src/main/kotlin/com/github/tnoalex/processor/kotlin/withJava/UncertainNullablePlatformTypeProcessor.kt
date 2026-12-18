@@ -9,7 +9,7 @@ import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformTypeIn
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnNullableTypeIssue
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
+import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.impl.source.tree.LeafPsiElement
@@ -84,7 +84,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnNullableTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startLine
+                                expression.startPosition
                             )
                         )
                     }
@@ -96,7 +96,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnPlatformTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startLine
+                                expression.startPosition
                             )
                         )
                     } else if (context.confidenceLevel <= NonNullAssertionOnNullableTypeIssue.normal
@@ -106,7 +106,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnNullableTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startLine
+                                expression.startPosition
                             )
                         )
                     }
@@ -137,7 +137,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         UncertainNullablePlatformExpressionUsageIssue(
                             expression.filePath,
                             expression.text ?: "",
-                            expression.startLine,
+                            expression.startPosition,
                             expectedType.toString(),
                             leftType.toString(),
                             expectedType.render(position = Variance.INVARIANT),
@@ -180,12 +180,12 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         val inferred = context.nullabilityOf(calleeTarget, Element.Parameter(index))
                         if (inferred == JavaNullability.NULLABLE) continue
                         val targetPsi = calleeTarget.psi
-                        val targetLine = targetPsi?.startLine ?: -1
+                        val targetLine = targetPsi?.startPosition?.first ?: -1
                         context.reportIssue(
                             NullablePassedToPlatformParamIssue(
                                 expression.filePath,
                                 expression.text!!,
-                                argumentExpression.startLine,
+                                argumentExpression.startPosition,
                                 targetPsi?.containingFile?.filePath ?: "unknown file",
                                 calleeTarget.name?.toString() ?: "unknown method",
                                 targetLine,
@@ -218,7 +218,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         UncertainNullablePlatformCallerIssue(
                             callerExpr.filePath,
                             callerExpr.text!!,
-                            callerExpr.startLine,
+                            callerExpr.startPosition,
                             callerExpr.smartCastInfo?.smartCastType?.render(position = Variance.INVARIANT)
                                 ?: "no smart cast",
                             callerExpr.text!!
@@ -229,6 +229,9 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
         }
 
         private fun checkExpected(expression: KtExpression) {
+            if (expression.parent is KtQualifiedExpression &&
+                (expression.parent as KtQualifiedExpression).selectorExpression == expression
+            ) return
             analyze {
                 val expectedType = expression.expectedType ?: return@analyze
                 if (expectedType.isNullable || expectedType.isFlexibleRecursive()) {
@@ -288,7 +291,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 UncertainNullablePlatformExpressionUsageIssue(
                     expression.filePath,
                     content,
-                    expression.startLine,
+                    expression.startPosition,
                     expectedType.toString(),
                     actualType.toString(),
                     expression.smartCastInfo?.smartCastType?.render(position = Variance.INVARIANT)
@@ -317,7 +320,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         psi?.filePath ?: "unknown file",
                         psi?.text ?: "unknown text",
                         property.name.toString(),
-                        psi?.startLine ?: -1,
+                        psi?.startPosition ?: (-1 to 0),
                         propertyType.upperBoundIfFlexible().toString(),
                         propertyType.lowerBoundIfFlexible().toString(),
                         property.isTopLevel,

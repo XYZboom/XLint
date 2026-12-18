@@ -1,10 +1,10 @@
 package com.github.tnoalex.processor.kotlin.withJava
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.NonJVMFieldCompanionValueIssue
 import com.github.tnoalex.processor.utils.filePath
 import com.github.tnoalex.processor.utils.nameCanNotResolveWarn
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import io.github.xyzboom.xlint.XLintContext
@@ -59,7 +59,7 @@ class NonJVMFieldCompanionValueProcessor : IKotlinProcessor {
                                 "unknown property name"
                             },
                             property.text,
-                            property.startLine
+                            property.startPosition
                         )
                     )
                 }

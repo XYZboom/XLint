@@ -3,7 +3,7 @@ package com.github.tnoalex.processor.kotlin.withJava
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.KotlinInheritJavaNullabilityInconsistencyIssue
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
+import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
@@ -62,7 +62,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                 val kotlinType = kotlinParameters[index].returnType
                 val javaType = javaParameters[index].returnType
                 if (!kotlinType.isNullable && isNullableOrPlatform(javaType)) {
-                    val position = function.valueParameters[index].startLine
+                    val position = function.valueParameters[index].startPosition
                     context.reportIssue(
                         KotlinInheritJavaNullabilityInconsistencyIssue(
                             function.filePath,
@@ -78,7 +78,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             val returnTypeInconsistent =
                 !kotlinSymbol.returnType.isNullable && isNullableOrPlatform(javaFunction.returnType)
             if (returnTypeInconsistent) {
-                val position = function.typeReference?.startLine ?: function.startLine
+                val position = function.typeReference?.startPosition ?: function.startPosition
                 context.reportIssue(
                     KotlinInheritJavaNullabilityInconsistencyIssue(
                         function.filePath,

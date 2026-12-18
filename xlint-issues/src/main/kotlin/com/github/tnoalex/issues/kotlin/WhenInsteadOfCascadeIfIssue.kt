@@ -10,14 +10,15 @@ class WhenInsteadOfCascadeIfIssue(
     affectedFile: String,
     content: String,
     val cascadeDepth: Int,
-    val startLine: Int
+    startPosition: Pair<Int, Int>
 ) : Issue(
     XLintIssueBundle.message("issue.name.WhenInsteadOfCascadeIfIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -27,7 +28,6 @@ class WhenInsteadOfCascadeIfIssue(
         other as WhenInsteadOfCascadeIfIssue
 
         if (cascadeDepth != other.cascadeDepth) return false
-        if (startLine != other.startLine) return false
 
         return true
     }
@@ -35,7 +35,6 @@ class WhenInsteadOfCascadeIfIssue(
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + cascadeDepth
-        result = 31 * result + startLine
         return result
     }
 }

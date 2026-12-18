@@ -58,3 +58,4 @@ fun ccSample1(p1: Int, p2: ArrayList<Int>) { //1 // EXPECT: 1
 //     - MccabeSample0.kt
 //   circleComplexity: 10
 //   functionSignature: complexmethods.ccSample1(p1,p2)
+//   startColumn: 1

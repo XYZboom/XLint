@@ -14,8 +14,8 @@ abstract class FunctionTypeIssue(
     @UnpackIgnore
     val functionFqName: String,
     val valueParamList: List<String>?,
-    val startLine: Int
-) : Issue(issueName, severity, confidenceLevel, layer, affectedFiles, content) {
+    startPosition: Pair<Int, Int>
+) : Issue(issueName, severity, confidenceLevel, layer, affectedFiles, content, startPosition) {
     val functionSignature: String by lazy { buildSignature() }
 
     private fun buildSignature(): String {

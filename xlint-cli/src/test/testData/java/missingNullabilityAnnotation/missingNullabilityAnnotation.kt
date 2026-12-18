@@ -204,6 +204,7 @@ class UnmarkedExample {
 //   functionName: Example
 //   parameterIndex: 0
 //   parameterName: name
+//   startColumn: 27
 //   target: parameter
 // 2: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -212,6 +213,7 @@ class UnmarkedExample {
 //   functionName: twoMissingParams
 //   parameterIndex: 0
 //   parameterName: first
+//   startColumn: 41
 //   target: parameter
 // 3: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -220,12 +222,14 @@ class UnmarkedExample {
 //   functionName: twoMissingParams
 //   parameterIndex: 1
 //   parameterName: second
+//   startColumn: 61
 //   target: parameter
 // 4: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: missingReturn
+//   startColumn: 12
 //   target: return
 // 5: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -234,6 +238,7 @@ class UnmarkedExample {
 //   functionName: missingParam
 //   parameterIndex: 0
 //   parameterName: name
+//   startColumn: 37
 //   target: parameter
 // 6: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -242,12 +247,14 @@ class UnmarkedExample {
 //   functionName: partiallyAnnotated
 //   parameterIndex: 1
 //   parameterName: second
+//   startColumn: 66
 //   target: parameter
 // 7: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: deprecatedButMissing
+//   startColumn: 12
 //   target: return
 // 8: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -256,30 +263,35 @@ class UnmarkedExample {
 //   functionName: returnAnnotatedButParamMissing
 //   parameterIndex: 0
 //   parameterName: value
+//   startColumn: 63
 //   target: parameter
 // 9: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: customNullableReturn
+//   startColumn: 12
 //   target: return
 // 10: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: missingField
+//   startColumn: 19
 //   target: field
 // 11: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
 //   classFqName: demo.Example
 //   functionName: missingListField
+//   startColumn: 25
 //   target: field
 // 12: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/UnmarkedExample.java
 //   classFqName: demo.UnmarkedExample
 //   functionName: missingInUnmarkedClass
+//   startColumn: 12
 //   target: return
 // 13: MissingNullabilityAnnotationIssue
 //   affectedFiles:
@@ -288,4 +300,5 @@ class UnmarkedExample {
 //   functionName: missing
 //   parameterIndex: 0
 //   parameterName: name
+//   startColumn: 32
 //   target: parameter
