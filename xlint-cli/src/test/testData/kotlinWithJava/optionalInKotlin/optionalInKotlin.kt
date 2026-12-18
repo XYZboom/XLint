@@ -18,6 +18,12 @@ class Opt {
 
     fun plainFun(value: String): String = value
 }
+
+class CtorOpt(
+    val ctorName: Optional<String>, // EXPECT: 5
+    val ctorWrapped: List<Optional<String>>, // EXPECT: 6
+    val plainName: String
+)
 // EXPECTATIONS:
 // 1: PropertyIsOptionalIssue
 //   affectedFiles:
@@ -39,3 +45,11 @@ class Opt {
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: wrapped
+// 5: PropertyIsOptionalIssue
+//   affectedFiles:
+//     - opt/Opt.kt
+//   propertyName: ctorName
+// 6: PropertyIsOptionalIssue
+//   affectedFiles:
+//     - opt/Opt.kt
+//   propertyName: ctorWrapped
