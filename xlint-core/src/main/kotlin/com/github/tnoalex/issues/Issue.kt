@@ -33,7 +33,10 @@ abstract class Issue(
         rawMap["severity"] = severity.describe
         rawMap.putAll(unpackingIssue())
         rawMap["affectedFiles"] = affectedFiles.map { relativePath(spec.srcPathPrefix, it) }
-        if (spec.resultFormat == FormatterTypeEnum.HTML || spec.resultFormat == FormatterTypeEnum.TEXT) {
+        if (spec.resultFormat == FormatterTypeEnum.JSON ||
+            spec.resultFormat == FormatterTypeEnum.HTML ||
+            spec.resultFormat == FormatterTypeEnum.TEXT
+        ) {
             content?.let {
                 rawMap["content"] = it
             }
