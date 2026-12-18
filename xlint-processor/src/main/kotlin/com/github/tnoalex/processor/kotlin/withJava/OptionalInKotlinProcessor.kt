@@ -31,6 +31,7 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
@@ -52,6 +53,15 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
     private class Visitor(context: XLintContext) : KtXLintTreeVisitorVoid(context) {
         private val declarationLines = HashSet<Int>()
         private val expressionLines = HashSet<Int>()
+
+        override fun visitParameter(parameter: KtParameter) {
+            if (parameter.hasValOrVar()) {
+                analyze {
+                    checkPropertyParameter(parameter)
+                }
+            }
+            super.visitParameter(parameter)
+        }
 
         override fun visitProperty(property: KtProperty) {
             analyze {
@@ -144,6 +154,21 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
                         line,
                         property.isTopLevel,
                         property.isLocal
+                    )
+                )
+            }
+        }
+
+        private fun KaSession.checkPropertyParameter(parameter: KtParameter) {
+            val parameterType = parameter.symbol.returnType
+            if (checkAnyRecursively(parameterType) { isOptional(it) }) {
+                val line = parameter.startLine
+                declarationLines.add(line)
+                context.reportIssue(
+                    PropertyIsOptionalIssue(
+                        parameter.filePath,
+                        parameter.name ?: "anonymous property",
+                        line
                     )
                 )
             }
