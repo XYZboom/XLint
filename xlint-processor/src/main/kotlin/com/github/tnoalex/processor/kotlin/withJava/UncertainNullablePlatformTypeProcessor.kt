@@ -180,14 +180,15 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         val inferred = context.nullabilityOf(calleeTarget, Element.Parameter(index))
                         if (inferred == JavaNullability.NULLABLE) continue
                         val targetPsi = calleeTarget.psi
+                        val targetLine = targetPsi?.startLine ?: -1
                         context.reportIssue(
                             NullablePassedToPlatformParamIssue(
                                 expression.filePath,
                                 expression.text!!,
-                                expression.startLine,
+                                argumentExpression.startLine,
                                 targetPsi?.containingFile?.filePath ?: "unknown file",
                                 calleeTarget.name?.toString() ?: "unknown method",
-                                targetPsi?.startLine ?: -1,
+                                targetLine,
                                 index
                             )
                         )

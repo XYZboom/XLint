@@ -8,7 +8,8 @@ import com.github.tnoalex.issues.Severity
 
 class UnusedImportIssue(
     affectedFiles: HashSet<String>,
-    val unusedImports: List<String>
+    val unusedImports: List<String>,
+    val startLine: Int
 ) : Issue(
     XLintIssueBundle.message("issue.name.UnusedImportIssue"),
     Severity.CODE_SMELL,
@@ -24,12 +25,14 @@ class UnusedImportIssue(
 
         other as UnusedImportIssue
 
+        if (startLine != other.startLine) return false
         return unusedImports == other.unusedImports
     }
 
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + unusedImports.hashCode()
+        result = 31 * result + startLine
         return result
     }
 }

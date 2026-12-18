@@ -12,6 +12,7 @@ import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import org.jetbrains.kotlin.psi.KtFile
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
@@ -92,18 +93,30 @@ class CommonProcessorTest {
             }
             processor.onAfterProcess()
             val unusedImportIssues = collectIssues<UnusedImportIssue>(this)
-            assertEquals(3, unusedImportIssues.size)
+            assertEquals(4, unusedImportIssues.size)
+            val javaIssues = unusedImportIssues.filter {
+                it.affectedFiles.all { f -> f.endsWith("UnUsedImportJava.java") }
+            }
+            assertEquals(1, javaIssues.size)
             assertArrayEquals(
                 arrayOf("java.util.concurrent.*;"),
-                unusedImportIssues.firstOrNull {
-                    it.affectedFiles.all { f -> f.endsWith("UnUsedImportJava.java") }
-                }?.unusedImports?.toTypedArray()
+                javaIssues.single().unusedImports.toTypedArray()
             )
+            val kotlinIssues = unusedImportIssues.filter {
+                it.affectedFiles.all { f -> f.endsWith("UnusedImport0.kt") }
+            }
+            assertEquals(
+                setOf("unusedimport.pkg2.*", "java.util.jar.*"),
+                kotlinIssues.flatMap { it.unusedImports }.toSet()
+            )
+            assertTrue(kotlinIssues.all { it.unusedImports.size == 1 })
+            val pkg2Issues = unusedImportIssues.filter {
+                it.affectedFiles.all { f -> f.endsWith("UnusedImport2.kt") }
+            }
+            assertEquals(1, pkg2Issues.size)
             assertArrayEquals(
-                arrayOf("unusedimport.pkg2.*", "java.util.jar.*"),
-                unusedImportIssues.firstOrNull {
-                    it.affectedFiles.all { f -> f.endsWith("UnusedImport0.kt") }
-                }?.unusedImports?.toTypedArray()
+                arrayOf("unusedimport.pkg1.UnusedImport1"),
+                pkg2Issues.single().unusedImports.toTypedArray()
             )
         }
     }

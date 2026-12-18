@@ -114,25 +114,23 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
 
         private fun KaSession.checkParameters(function: KtNamedFunction) {
             val valueParameters = function.valueParameters
-            val optionalIndices = mutableListOf<Int>()
+            val classFqName = function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class"
+            val functionName = function.name ?: "anonymous kotlin function"
             for ((index, parameter) in valueParameters.withIndex()) {
                 val parameterType = parameter.symbol.returnType
                 if (checkAnyRecursively(parameterType) { isOptional(it) }) {
-                    optionalIndices.add(index)
-                }
-            }
-            if (optionalIndices.isNotEmpty()) {
-                val line = function.startLine
-                declarationLines.add(line)
-                context.reportIssue(
-                    ParameterOptionalIssue(
-                        function.filePath,
-                        function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class",
-                        function.name ?: "anonymous kotlin function",
-                        line,
-                        optionalIndices
+                    val line = parameter.startLine
+                    declarationLines.add(line)
+                    context.reportIssue(
+                        ParameterOptionalIssue(
+                            function.filePath,
+                            classFqName,
+                            functionName,
+                            line,
+                            listOf(index)
+                        )
                     )
-                )
+                }
             }
         }
 

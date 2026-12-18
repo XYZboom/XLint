@@ -61,7 +61,7 @@ class InternalExposedProcessor : IJavaProcessor {
 
 
         fun checkMethodParameters(method: PsiMethod) {
-            val parameters = method.parameters
+            val parameters = method.parameterList.parameters
             val exposedParameters = arrayListOf<Pair<Int, List<PsiClass>>>()
             for ((index, param) in parameters.withIndex()) {
                 val paramType = param.type
@@ -74,30 +74,31 @@ class InternalExposedProcessor : IJavaProcessor {
                 }
             }
             if (exposedParameters.isEmpty()) return
-            context.reportIssue(
-                JavaParameterInternalKotlinIssue(
-                    hashSetOf(
-                        method.containingFile?.virtualFile?.path ?: "unknown java file",
-                    ).apply {
-                        addAll(
-                            exposedParameters.flatMap {
-                                it.second.map { it1 ->
-                                    it1.containingFile?.virtualFile?.path ?: "unknown kotlin file"
+            for ((index, exposedTypes) in exposedParameters) {
+                val parameter = parameters[index]
+                context.reportIssue(
+                    JavaParameterInternalKotlinIssue(
+                        hashSetOf(
+                            method.containingFile?.virtualFile?.path ?: "unknown java file",
+                        ).apply {
+                            addAll(
+                                exposedTypes.map {
+                                    it.containingFile?.virtualFile?.path ?: "unknown kotlin file"
                                 }
-                            }
+                            )
+                        },
+                        method.containingClass?.qualifiedName ?: "anonymous java class name",
+                        method.name,
+                        parameter.nameIdentifier?.startLine ?: parameter.startLine,
+                        listOf(index),
+                        listOf(
+                            exposedTypes.map {
+                                it.qualifiedName ?: "anonymous kotlin class name"
+                            }.toSet()
                         )
-                    },
-                    method.containingClass?.qualifiedName ?: "anonymous java class name",
-                    method.name,
-                    method.startLine,
-                    exposedParameters.map { it.first },
-                    exposedParameters.map {
-                        it.second.map { it1 ->
-                            it1.qualifiedName ?: "anonymous kotlin class name"
-                        }.toSet()
-                    }
+                    )
                 )
-            )
+            }
         }
 
         fun checkMethodReturnType(method: PsiMethod) {
@@ -119,7 +120,7 @@ class InternalExposedProcessor : IJavaProcessor {
                         },
                         method.containingClass?.qualifiedName ?: "anonymous java class name",
                         method.name,
-                        method.startLine,
+                        method.returnTypeElement?.startLine ?: method.startLine,
                         exposedTypes.map {
                             it.qualifiedName ?: "anonymous kotlin class name"
                         }.toSet()
@@ -130,16 +131,14 @@ class InternalExposedProcessor : IJavaProcessor {
 
         fun checkExtendOrImpl(aClass: PsiClass) {
             if (!isAllPublic(aClass)) return
-            val exposedTypes = mutableListOf<PsiClass>()
-            val superTypes = aClass.superTypes
-            for (type in superTypes) {
+            fun checkDirectType(type: PsiClassType?, ref: PsiElement?) {
+                if (type == null) return
+                val exposedTypes = mutableListOf<PsiClass>()
                 collectRecursively(type, exposedTypes, ::isKtInternal)
-            }
-            val interfaces = aClass.implementsListTypes
-            for (type in interfaces) {
-                collectRecursively(type, exposedTypes, ::isKtInternal)
-            }
-            if (exposedTypes.isNotEmpty()) {
+                if (exposedTypes.isEmpty()) return
+                val position = ref?.startLine
+                    ?: aClass.nameIdentifier?.startLine
+                    ?: aClass.startLine
                 context.reportIssue(
                     JavaExtendOrImplInternalKotlinIssue(
                         hashSetOf(aClass.filePath).apply {
@@ -149,9 +148,26 @@ class InternalExposedProcessor : IJavaProcessor {
                             logger.nameCanNotResolveWarn("class", aClass)
                             "unknown java class"
                         },
-                        exposedTypes.map { it.qualifiedName ?: "anonymous kotlin class" }.toHashSet()
+                        exposedTypes.map { it.qualifiedName ?: "anonymous kotlin class" }.toHashSet(),
+                        position
                     )
                 )
+            }
+            val extendsList = aClass.extendsList
+            val extendsTypes = aClass.extendsListTypes
+            if (extendsList != null) {
+                val refs = extendsList.referenceElements
+                for (index in extendsTypes.indices) {
+                    checkDirectType(extendsTypes[index], refs.getOrNull(index))
+                }
+            }
+            val implementsList = aClass.implementsList
+            val implementsTypes = aClass.implementsListTypes
+            if (implementsList != null) {
+                val refs = implementsList.referenceElements
+                for (index in implementsTypes.indices) {
+                    checkDirectType(implementsTypes[index], refs.getOrNull(index))
+                }
             }
         }
     }

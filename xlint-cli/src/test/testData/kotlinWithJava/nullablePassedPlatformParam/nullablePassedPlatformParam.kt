@@ -14,7 +14,11 @@ public class A {
         System.out.println(a.a);
     }
 
-    /** // EXPECT-ANCHOR: callee_2
+    public static void func3(A first, A second) { // EXPECT-ANCHOR: callee_2 // EXPECT-ANCHOR: callee_3
+        System.out.println(first.a + second.a);
+    }
+
+    /** // EXPECT-ANCHOR: callee_4
      * in Kotlin K2 the type T is specified as a platform type.
      */
     public static <T> T func2(T t) {
@@ -26,7 +30,8 @@ fun main() {
     val a: A? = A()
     A.func(a)
     A.func1(a) // EXPECT: 1
-    A.func2(null) // EXPECT: 2
+    A.func3(a, null) // EXPECT: 2 // EXPECT: 3
+    A.func2(null) // EXPECT: 4
 }
 // EXPECTATIONS:
 // 1: NullablePassedToPlatformParamIssue
@@ -41,7 +46,23 @@ fun main() {
 //   affectedFiles:
 //     - main.kt
 //   calledFunctionFile: A.java
-//   calledFunctionName: func2
+//   calledFunctionName: func3
 //   calledFunctionStartLine: @callee_2
+//   content: func3(a, null)
+//   parameterIndex: 0
+// 3: NullablePassedToPlatformParamIssue
+//   affectedFiles:
+//     - main.kt
+//   calledFunctionFile: A.java
+//   calledFunctionName: func3
+//   calledFunctionStartLine: @callee_3
+//   content: func3(a, null)
+//   parameterIndex: 1
+// 4: NullablePassedToPlatformParamIssue
+//   affectedFiles:
+//     - main.kt
+//   calledFunctionFile: A.java
+//   calledFunctionName: func2
+//   calledFunctionStartLine: @callee_4
 //   content: func2(null)
 //   parameterIndex: 0
