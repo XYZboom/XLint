@@ -1,10 +1,7 @@
 package com.github.tnoalex.foundation.bundle
 
 import com.github.tnoalex.foundation.bundle.util.DefaultBundleService
-import com.github.tnoalex.utils.scanEntries
-import org.reflections.scanners.Scanners
 import org.slf4j.LoggerFactory
-import java.io.InputStream
 import java.lang.ref.Reference
 import java.lang.ref.SoftReference
 import java.util.*
@@ -122,8 +119,7 @@ abstract class AbstractBundle {
             if (resourceName == null) {
                 return null
             }
-            val resource = scanEntries(Scanners.Resources).getResources(resourceName).first()
-            val resourceStream = loader.getResourceAsStream(resource) ?: InputStream.nullInputStream()
+            val resourceStream = loader.getResourceAsStream(resourceName) ?: return null
             resourceStream.use {
                 return PropertyResourceBundle(it)
             }

@@ -1,13 +1,7 @@
 package com.github.tnoalex.runner
 
-import com.github.tnoalex.config.ConfigParser
 import com.github.tnoalex.formatter.FormatterTypeEnum
 import com.github.tnoalex.formatter.Reporter
-import com.github.tnoalex.foundation.ApplicationContext
-import com.github.tnoalex.foundation.bean.container.DefaultBeanContainerScanner
-import com.github.tnoalex.foundation.bean.container.SimpleSingletonBeanContainer
-import com.github.tnoalex.foundation.bean.handler.DefaultBeanHandlerScanner
-import com.github.tnoalex.foundation.bean.register.DefaultBeanRegisterDistributor
 import com.github.tnoalex.issues.ConfidenceLevel
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.parser.StandaloneCompilerEnvironmentContext
@@ -24,8 +18,6 @@ import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
 import io.github.xyzboom.xlint.analysis.NullabilityBackendSpec
 import java.io.File
 import java.nio.file.Path
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import kotlin.system.exitProcess
 
 /**
@@ -91,8 +83,6 @@ object XLintRunner {
         )
 
         val compiler = StandaloneCompilerEnvironmentContext(compilerSpec, roots.drop(1))
-        // Some legacy processors still resolve beans through ApplicationContext.
-        initLegacyApplication(analyzerSpec)
         val backendConfig = config.nullability.toBackendConfig()
         // NullAwayAnnotator is build-driven; expose its backend only in the Gradle runner.
         val backend = NullabilityBackendRegistry.default()
@@ -137,38 +127,5 @@ object XLintRunner {
                 "Unknown ${T::class.simpleName} '$raw'. Available: " +
                     enumValues<T>().joinToString { it.name }
             )
-    }
-
-    private fun initLegacyApplication(analyzerSpec: AnalyzerSpec) {
-        val executorPool = Executors.newFixedThreadPool(2)
-        val compilerThread = Callable {
-            Thread.currentThread().name = "compilerThread"
-            StandaloneCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
-        }
-        val containerThread = Runnable {
-            Thread.currentThread().name = "containerThread"
-            val configParser = ConfigParser()
-            configParser.extendRules = analyzerSpec.extendRulePath
-
-            ApplicationContext.addBeanRegisterDistributor(listOf(DefaultBeanRegisterDistributor()))
-            ApplicationContext.addBeanContainerScanner(listOf(DefaultBeanContainerScanner()))
-            ApplicationContext.addBeanHandlerScanner(listOf(DefaultBeanHandlerScanner()))
-
-            ApplicationContext.addBean(
-                configParser.javaClass.simpleName,
-                configParser,
-                SimpleSingletonBeanContainer,
-            )
-            ApplicationContext.init()
-        }
-        val future = executorPool.submit(compilerThread)
-        executorPool.submit(containerThread).get()
-        val compiler = future.get()
-        executorPool.shutdown()
-        ApplicationContext.addBean(
-            compiler.javaClass.simpleName,
-            compiler,
-            SimpleSingletonBeanContainer,
-        )
     }
 }
