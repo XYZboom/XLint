@@ -1,9 +1,9 @@
 package com.github.tnoalex.processor.kotlin
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.ComplexKotlinFunctionIssue
 import com.github.tnoalex.processor.utils.nameCanNotResolveWarn
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
@@ -47,7 +47,7 @@ class KotlinMccabeComplexityProcessor : IKotlinProcessor {
                                     ""
                                 }
                             },
-                            function.startLine,
+                            function.startPosition,
                             currentComplexity
                         )
                     )

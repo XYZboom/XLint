@@ -10,14 +10,14 @@ class ExcessiveParamsIssue(
     affectedFile: String,
     functionFqName: String,
     valueParamList: List<String>,
-    startLine: Int,
+    startPosition: Pair<Int, Int>,
     val arity: Int
 ) : FunctionTypeIssue(
     XLintIssueBundle.message("issue.name.ExcessiveParamsIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.MEMBER,
-    hashSetOf(affectedFile), null, functionFqName, valueParamList, startLine
+    hashSetOf(affectedFile), null, functionFqName, valueParamList, startPosition,
 ) {
 
     override fun equals(other: Any?): Boolean {

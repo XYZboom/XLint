@@ -11,5 +11,9 @@ fun Issue.unpackingIssue(): LinkedHashMap<String, Any> {
         if (it.isAnnotatedWith(UnpackIgnore::class)) return@forEach
         propertyMap[it.name] = invokePropertyGetter(this, it) ?: return@forEach
     }
+    startPosition?.let {
+        propertyMap["startLine"] = it.first
+        propertyMap["startColumn"] = it.second
+    }
     return propertyMap
 }

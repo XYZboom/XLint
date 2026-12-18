@@ -33,9 +33,15 @@ fun passOptionalToJava() {
 // 1: OptionalUsageIssue
 //   affectedFiles:
 //     - usage.kt
+//   expression: "Optional.of(\"x\")"
+//   startColumn: 13
 // 2: OptionalUsageIssue
 //   affectedFiles:
 //     - usage.kt
+//   expression: Optional.empty<String>()
+//   startColumn: 13
 // 3: OptionalUsageIssue
 //   affectedFiles:
 //     - usage.kt
+//   expression: "JavaOptionalApi.get().orElse(\"fallback\")"
+//   startColumn: 5

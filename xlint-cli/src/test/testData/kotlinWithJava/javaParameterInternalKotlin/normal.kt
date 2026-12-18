@@ -26,6 +26,7 @@ internal class KtInternal2
 //   kotlinClassNames: [["KtInternal"]]
 //   parameterIndices:
 //     - 0
+//   startColumn: 33
 // 2: JavaParameterInternalKotlinIssue
 //   affectedFiles:
 //     - JavaClass.java
@@ -35,6 +36,7 @@ internal class KtInternal2
 //   kotlinClassNames: [["KtInternal"]]
 //   parameterIndices:
 //     - 1
+//   startColumn: 63
 // 3: JavaParameterInternalKotlinIssue
 //   affectedFiles:
 //     - JavaClass.java
@@ -44,3 +46,4 @@ internal class KtInternal2
 //   kotlinClassNames: [["KtInternal2"]]
 //   parameterIndices:
 //     - 3
+//   startColumn: 94

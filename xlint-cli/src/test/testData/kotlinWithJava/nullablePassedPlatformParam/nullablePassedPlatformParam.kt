@@ -42,6 +42,7 @@ fun main() {
 //   calledFunctionStartLine: @callee_1
 //   content: func1(a)
 //   parameterIndex: 0
+//   startColumn: 13
 // 2: NullablePassedToPlatformParamIssue
 //   affectedFiles:
 //     - main.kt
@@ -50,6 +51,7 @@ fun main() {
 //   calledFunctionStartLine: @callee_2
 //   content: func3(a, null)
 //   parameterIndex: 0
+//   startColumn: 13
 // 3: NullablePassedToPlatformParamIssue
 //   affectedFiles:
 //     - main.kt
@@ -58,6 +60,7 @@ fun main() {
 //   calledFunctionStartLine: @callee_3
 //   content: func3(a, null)
 //   parameterIndex: 1
+//   startColumn: 16
 // 4: NullablePassedToPlatformParamIssue
 //   affectedFiles:
 //     - main.kt
@@ -66,3 +69,4 @@ fun main() {
 //   calledFunctionStartLine: @callee_4
 //   content: func2(null)
 //   parameterIndex: 0
+//   startColumn: 13

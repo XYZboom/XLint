@@ -20,3 +20,4 @@ class Test {
 //   affectedFiles:
 //     - nonJVMStaticCompanionFunction.kt
 //   functionSignature: nonJVMStaticCompanionFunction.Test.Companion.test()
+//   startColumn: 9

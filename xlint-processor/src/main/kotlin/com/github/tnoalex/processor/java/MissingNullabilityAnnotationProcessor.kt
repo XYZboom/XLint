@@ -3,7 +3,7 @@ package com.github.tnoalex.processor.java
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.java.MissingNullabilityAnnotationIssue
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
+import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.JavaRecursiveElementVisitor
@@ -157,7 +157,7 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
         private fun PsiType.requiresNullabilityAnnotation(): Boolean =
             this !is PsiPrimitiveType && this != PsiTypes.voidType()
 
-        private fun PsiField.missingNullabilityLine(): Int? {
+        private fun PsiField.missingNullabilityPosition(): Pair<Int, Int>? {
             if (this is PsiEnumConstant) return null
             if (isInNullMarkedScope()) return null
             val fieldType = type
@@ -165,7 +165,7 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
             val annotated = annotations.any(::isNullabilityAnnotation) ||
                 fieldType.annotations.any(::isNullabilityAnnotation)
             if (annotated) return null
-            return nameIdentifier.startLine
+            return nameIdentifier.startPosition
         }
     }
 
@@ -180,9 +180,9 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                             val annotated = method.annotations.any(::isNullabilityAnnotation) ||
                                 returnType.annotations.any(::isNullabilityAnnotation)
                             if (!annotated) {
-                                val position = method.returnTypeElement?.startLine
-                                    ?: method.nameIdentifier?.startLine
-                                    ?: method.startLine
+                                val position = method.returnTypeElement?.startPosition
+                                    ?: method.nameIdentifier?.startPosition
+                                    ?: method.startPosition
                                 context.reportIssue(
                                     MissingNullabilityAnnotationIssue(
                                         file.filePath,
@@ -201,7 +201,7 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                         val annotated = parameter.annotations.any(::isNullabilityAnnotation) ||
                             parameterType.annotations.any(::isNullabilityAnnotation)
                         if (annotated) continue
-                        val position = parameter.nameIdentifier?.startLine ?: parameter.startLine
+                        val position = parameter.nameIdentifier?.startPosition ?: parameter.startPosition
                         context.reportIssue(
                             MissingNullabilityAnnotationIssue(
                                 file.filePath,
@@ -219,7 +219,7 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
             }
 
             override fun visitField(field: PsiField) {
-                val position = field.missingNullabilityLine()
+                val position = field.missingNullabilityPosition()
                 if (position != null) {
                     context.reportIssue(
                         MissingNullabilityAnnotationIssue(

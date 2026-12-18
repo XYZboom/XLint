@@ -17,8 +17,16 @@ abstract class Issue(
     @UnpackIgnore
     val affectedFiles: HashSet<String>,
     @UnpackIgnore
-    val content: String? = null
+    val content: String? = null,
+    @UnpackIgnore
+    val startPosition: Pair<Int, Int>? = null,
 ) : Formatable {
+    @UnpackIgnore
+    val startLine: Int get() = startPosition?.first ?: 0
+
+    @UnpackIgnore
+    val startColumn: Int get() = startPosition?.second ?: 0
+
     override fun unwrap(spec: FormatterSpec): LinkedHashMap<String, Any> {
         val rawMap = LinkedHashMap<String, Any>()
         rawMap["issueName"] = issueName
@@ -43,6 +51,7 @@ abstract class Issue(
         if (layer != other.layer) return false
         if (affectedFiles != other.affectedFiles) return false
         if (content != other.content) return false
+        if (startPosition != other.startPosition) return false
 
         return true
     }
@@ -52,6 +61,7 @@ abstract class Issue(
         result = 31 * result + layer.hashCode()
         result = 31 * result + affectedFiles.hashCode()
         result = 31 * result + (content?.hashCode() ?: 0)
+        result = 31 * result + (startPosition?.hashCode() ?: 0)
         return result
     }
 }

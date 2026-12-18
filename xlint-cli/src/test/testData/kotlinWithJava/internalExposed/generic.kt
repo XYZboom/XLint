@@ -19,6 +19,7 @@ internal interface IKtInternal0
 //   exposedTypes:
 //     - IKtInternal0
 //   javaClassFqName: A
+//   startColumn: 49
 // 2: JavaExtendOrImplInternalKotlinIssue
 //   affectedFiles:
 //     - A.java
@@ -26,3 +27,4 @@ internal interface IKtInternal0
 //   exposedTypes:
 //     - KtInternal
 //   javaClassFqName: A
+//   startColumn: 24

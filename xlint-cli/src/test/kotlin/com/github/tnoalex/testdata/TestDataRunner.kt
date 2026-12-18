@@ -38,6 +38,9 @@ object TestDataRunner {
 
     fun runTestDataFile(file: Path) {
         val data = TestDataParser.parse(file)
+        if (!isUpdateMode()) {
+            validateExpectedStartColumns(data)
+        }
         val actualIssues = try {
             execute(data)
         } catch (e: Throwable) {
@@ -53,6 +56,18 @@ object TestDataRunner {
         if (message != null) {
             throw AssertionError(message)
         }
+    }
+
+    private fun validateExpectedStartColumns(data: TestCaseData) {
+        val missing = data.expected.filter { it.line != null && it.fields["startColumn"] !is Number }
+        if (missing.isEmpty()) return
+        val details = missing.joinToString("\n") {
+            "  - ${it.origin}: ${it.typeName} at ${it.file}:${it.line}"
+        }
+        throw AssertionError(
+            "Test data file: ${data.file}\n" +
+                "Positioned expectations must declare a numeric startColumn:\n$details"
+        )
     }
 
     private fun execute(data: TestCaseData): List<Map<String, Any?>> {

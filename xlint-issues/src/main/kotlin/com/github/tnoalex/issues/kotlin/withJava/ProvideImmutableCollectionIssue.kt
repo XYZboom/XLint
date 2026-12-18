@@ -9,7 +9,7 @@ class ProvideImmutableCollectionIssue(
     val providerKtElementFqName: String,
     val isFunction: Boolean,
     val isProperty: Boolean,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     content: String,
     val useJavaClassFqName: String
 ) : Issue(
@@ -18,7 +18,8 @@ class ProvideImmutableCollectionIssue(
     normal,
     AnalysisHierarchyEnum.EXPRESSION,
     affectedFiles,
-    content
+    content,
+    startPosition
 ) {
     companion object {
         @JvmStatic
@@ -33,7 +34,6 @@ class ProvideImmutableCollectionIssue(
         other as ProvideImmutableCollectionIssue
 
         if (providerKtElementFqName != other.providerKtElementFqName) return false
-        if (startLine != other.startLine) return false
         if (useJavaClassFqName != other.useJavaClassFqName) return false
 
         return true
@@ -42,7 +42,6 @@ class ProvideImmutableCollectionIssue(
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + providerKtElementFqName.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + useJavaClassFqName.hashCode()
         return result
     }

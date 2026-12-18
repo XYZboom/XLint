@@ -55,6 +55,7 @@ internal open class InternalOpenClassInKotlin {
 //   exposedTypes:
 //     - internaltest.kotlin.InternalOpenClassInKotlin
 //   javaClassFqName: internaltest.java.UseInternalInJava0
+//   startColumn: 41
 // 2: JavaExtendOrImplInternalKotlinIssue
 //   affectedFiles:
 //     - java/UseInternalInJava1.java
@@ -62,6 +63,7 @@ internal open class InternalOpenClassInKotlin {
 //   exposedTypes:
 //     - internaltest.kotlin.InternalAbstractClassInKotlin
 //   javaClassFqName: internaltest.java.UseInternalInJava1
+//   startColumn: 41
 // 3: JavaExtendOrImplInternalKotlinIssue
 //   affectedFiles:
 //     - java/UseInternalInJava1.java
@@ -69,6 +71,7 @@ internal open class InternalOpenClassInKotlin {
 //   exposedTypes:
 //     - internaltest.kotlin.InternalInterfaceInKotlin
 //   javaClassFqName: internaltest.java.UseInternalInJava1
+//   startColumn: 82
 // 4: JavaExtendOrImplInternalKotlinIssue
 //   affectedFiles:
 //     - java/UseInternalInJava2.java
@@ -76,3 +79,4 @@ internal open class InternalOpenClassInKotlin {
 //   exposedTypes:
 //     - internaltest.kotlin.InternalInterfaceInKotlin
 //   javaClassFqName: internaltest.java.UseInternalInJava2
+//   startColumn: 45

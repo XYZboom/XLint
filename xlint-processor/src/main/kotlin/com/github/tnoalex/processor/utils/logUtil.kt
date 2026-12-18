@@ -9,7 +9,7 @@ internal fun Logger.refCanNotResolveWarn(psiElement: PsiElement) {
     val message = XLintProcessorBundle.message(
         "processor.log.ReferenceCanNotResolveMessage",
         psiElement.filePath,
-        psiElement.startLine
+        psiElement.startPosition.first
     )
     warn(message)
 }
@@ -19,7 +19,7 @@ internal fun Logger.nameCanNotResolveWarn(type: String, psiElement: PsiElement) 
         "processor.log.NameCanNotResolveMessage",
         type,
         psiElement.filePath,
-        psiElement.startLine
+        psiElement.startPosition.first
     )
     warn(message)
 }
@@ -29,7 +29,7 @@ internal fun Logger.typeCanNotResolveWarn(type: String, psiElement: PsiElement) 
         "processor.log.TypeCanNotResolveMessage",
         type,
         psiElement.filePath,
-        psiElement.startLine
+        psiElement.startPosition.first
     )
     warn(message)
 }
@@ -39,7 +39,7 @@ internal fun Logger.kotlinOriginCanNotResolveWarn(type: String, psiElement: PsiE
         "processor.log.KotlinOriginCanNotResolveMessage",
         type,
         psiElement.filePath,
-        psiElement.startLine
+        psiElement.startPosition.first
     )
     warn(message)
 }

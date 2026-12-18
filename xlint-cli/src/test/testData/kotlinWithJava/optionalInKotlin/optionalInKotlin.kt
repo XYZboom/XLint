@@ -34,11 +34,13 @@ class CtorOpt(
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: name
+//   startColumn: 5
 // 2: ReturnOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   classFqName: opt.Opt
 //   functionName: get
+//   startColumn: 5
 // 3: ParameterOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
@@ -46,6 +48,7 @@ class CtorOpt(
 //   functionName: set
 //   parameterIndices:
 //     - 0
+//   startColumn: 13
 // 4: ParameterOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
@@ -53,6 +56,7 @@ class CtorOpt(
 //   functionName: setTwo
 //   parameterIndices:
 //     - 0
+//   startColumn: 9
 // 5: ParameterOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
@@ -60,15 +64,19 @@ class CtorOpt(
 //   functionName: setTwo
 //   parameterIndices:
 //     - 1
+//   startColumn: 9
 // 6: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: wrapped
+//   startColumn: 5
 // 7: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: ctorName
+//   startColumn: 5
 // 8: PropertyIsOptionalIssue
 //   affectedFiles:
 //     - opt/Opt.kt
 //   propertyName: ctorWrapped
+//   startColumn: 5

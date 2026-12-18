@@ -1,10 +1,10 @@
 package com.github.tnoalex.processor.kotlin.withJava
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.IgnoredExceptionIssue
 import com.github.tnoalex.processor.utils.filePath
 import com.github.tnoalex.processor.utils.refCanNotResolveWarn
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
@@ -142,7 +142,7 @@ class IgnoredExceptionProcessor : IJavaProcessor, IKotlinProcessor {
                 expression.filePath,
                 expression.text,
                 exceptions,
-                expression.startLine,
+                expression.startPosition,
                 calledByJava
             )
             if (issue !in context.issues || calledByJava) {

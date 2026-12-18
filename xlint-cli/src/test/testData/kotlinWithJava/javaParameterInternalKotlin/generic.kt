@@ -29,6 +29,7 @@ class KtGeneric<T>
 //   kotlinClassNames: [["KtInternal"]]
 //   parameterIndices:
 //     - 0
+//   startColumn: 44
 // 2: JavaParameterInternalKotlinIssue
 //   affectedFiles:
 //     - JavaClass.java
@@ -38,6 +39,7 @@ class KtGeneric<T>
 //   kotlinClassNames: [["KtInternal"]]
 //   parameterIndices:
 //     - 1
+//   startColumn: 74
 // 3: JavaParameterInternalKotlinIssue
 //   affectedFiles:
 //     - JavaClass.java
@@ -47,3 +49,4 @@ class KtGeneric<T>
 //   kotlinClassNames: [["KtInternal2"]]
 //   parameterIndices:
 //     - 3
+//   startColumn: 53

@@ -19,3 +19,4 @@ fun test(obj: Any) {
 //   affectedFiles:
 //     - WhenInsteadOfCascadeIf.kt
 //   cascadeDepth: 4
+//   startColumn: 5

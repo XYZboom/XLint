@@ -52,4 +52,5 @@ fun uInKotlin(){
 //   isFunction: true
 //   isProperty: false
 //   providerKtElementFqName: provideImmutableCollection.kotlin.pInKotlin
+//   startColumn: 20
 //   useJavaClassFqName: provideImmutableCollection.java.UseInJava

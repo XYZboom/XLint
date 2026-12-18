@@ -7,7 +7,7 @@ import com.github.tnoalex.issues.*
 class UncertainNullablePlatformCallerIssue(
     affectedFile: String,
     content: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val smartCastedActualType: String,
     val caller: String
 ) : Issue(
@@ -16,7 +16,8 @@ class UncertainNullablePlatformCallerIssue(
     normal,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     companion object {
         @JvmStatic
@@ -30,7 +31,6 @@ class UncertainNullablePlatformCallerIssue(
 
         other as UncertainNullablePlatformCallerIssue
 
-        if (startLine != other.startLine) return false
         if (smartCastedActualType != other.smartCastedActualType) return false
         if (caller != other.caller) return false
 
@@ -39,7 +39,6 @@ class UncertainNullablePlatformCallerIssue(
 
     override fun hashCode(): Int {
         var result = super.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + smartCastedActualType.hashCode()
         result = 31 * result + caller.hashCode()
         return result

@@ -10,14 +10,15 @@ class NonJVMFieldCompanionValueIssue(
     affectedFile: String,
     val propertyName: String,
     content: String?,
-    val startLine: Int
+    startPosition: Pair<Int, Int>
 ) : Issue(
     XLintIssueBundle.message("issue.name.NonJVMFieldCompanionValueIssue"),
     Severity.SUGGESTION,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -27,7 +28,6 @@ class NonJVMFieldCompanionValueIssue(
         other as NonJVMFieldCompanionValueIssue
 
         if (propertyName != other.propertyName) return false
-        if (startLine != other.startLine) return false
 
         return true
     }
@@ -35,7 +35,6 @@ class NonJVMFieldCompanionValueIssue(
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + propertyName.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

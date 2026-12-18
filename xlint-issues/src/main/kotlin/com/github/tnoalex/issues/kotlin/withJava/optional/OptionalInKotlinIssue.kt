@@ -8,14 +8,16 @@ import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.specs.FormatterSpec
 
 sealed class OptionalInKotlinIssue(
-    affectedFile: String
+    affectedFile: String,
+    startPosition: Pair<Int, Int>
 ) : Issue(
     XLintIssueBundle.message("issue.name.OptionalInKotlinIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
-    null
+    null,
+    startPosition
 ) {
     override fun unwrap(spec: FormatterSpec): LinkedHashMap<String, Any> {
         val rawMap = super.unwrap(spec)

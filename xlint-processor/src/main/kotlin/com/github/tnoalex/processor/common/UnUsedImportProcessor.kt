@@ -4,7 +4,7 @@ import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.common.UnusedImportIssue
 import com.github.tnoalex.processor.utils.refCanNotResolveWarn
 import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
-import com.github.tnoalex.processor.utils.startLine
+import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
@@ -30,13 +30,13 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
         val importList = PsiTreeUtil.getChildOfType(file, PsiImportList::class.java) ?: return
         val importRefs = HashSet<PsiElement>()
         val importsMap = HashMap<PsiElement, String>()
-        val importPositions = HashMap<PsiElement, Int>()
+        val importPositions = HashMap<PsiElement, Pair<Int, Int>>()
 
         importList.importStatements.forEach {
             it.importReference?.resolve()?.let { r ->
                 importRefs.add(r)
                 importsMap[r] = it.text.removePrefix("import").trim()
-                importPositions[r] = it.startLine
+                importPositions[r] = it.startPosition
             }
         }
         file.acceptChildren(object : JavaRecursiveElementVisitor() {
@@ -75,7 +75,7 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
         val importList = PsiTreeUtil.getChildOfType(file, KtImportList::class.java) ?: return
         val importsRefs = HashSet<PsiElement>()
         val importsMap = HashMap<PsiElement, String>()
-        val importPositions = HashMap<PsiElement, Int>()
+        val importPositions = HashMap<PsiElement, Pair<Int, Int>>()
         importList.accept(object : KtTreeVisitorVoid() {
             override fun visitReferenceExpression(expression: KtReferenceExpression) {
                 val directive = PsiTreeUtil.getParentOfType(expression, KtImportDirective::class.java)!!
@@ -87,14 +87,14 @@ class UnUsedImportProcessor : IJavaProcessor, IKotlinProcessor {
                     (expression.references.first().resolve() as? PsiPackage)?.let {
                         importsRefs.add(it)
                         importsMap[it] = parentText
-                        importPositions[it] = directive.startLine
+                        importPositions[it] = directive.startPosition
                     }
                 }
                 if (parentText.endsWith(expression.text)) { // import ccc.xx.AA
                     expression.references.first().resolve()?.let {
                         importsRefs.add(it)
                         importsMap[it] = parentText
-                        importPositions[it] = directive.startLine
+                        importPositions[it] = directive.startPosition
                     }
                 }
             }

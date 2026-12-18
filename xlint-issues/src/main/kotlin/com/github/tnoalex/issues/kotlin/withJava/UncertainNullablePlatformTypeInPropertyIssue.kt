@@ -12,7 +12,7 @@ class UncertainNullablePlatformTypeInPropertyIssue(
     affectedFile: String,
     content: String,
     val propertyName: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val upperBound: String,
     val lowerBound: String,
     @UnpackIgnore
@@ -25,7 +25,8 @@ class UncertainNullablePlatformTypeInPropertyIssue(
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -35,7 +36,6 @@ class UncertainNullablePlatformTypeInPropertyIssue(
         other as UncertainNullablePlatformTypeInPropertyIssue
 
         if (propertyName != other.propertyName) return false
-        if (startLine != other.startLine) return false
         if (upperBound != other.upperBound) return false
         if (lowerBound != other.lowerBound) return false
         if (isTop != other.isTop) return false
@@ -46,7 +46,6 @@ class UncertainNullablePlatformTypeInPropertyIssue(
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + propertyName.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + upperBound.hashCode()
         result = 31 * result + lowerBound.hashCode()
         result = 31 * result + isTop.hashCode()

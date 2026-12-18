@@ -10,28 +10,27 @@ sealed class NonNullAssertionIssue(
     affectedFile: String,
     content: String,
     confidenceLevel: ConfidenceLevel,
-    val startLine: Int
+    startPosition: Pair<Int, Int>
 ) : Issue(
     issueName,
     Severity.POSSIBLE_BUG,
     confidenceLevel,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is NonNullAssertionIssue) return false
         if (!super.equals(other)) return false
 
-        if (startLine != other.startLine) return false
 
         return true
     }
 
     override fun hashCode(): Int {
         var result = super.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

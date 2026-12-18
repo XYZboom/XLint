@@ -55,6 +55,7 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   content: uri.scheme
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
+//   startColumn: 18
 // 2: UncertainNullablePlatformExpressionUsageIssue
 //   actualType: kotlin/String!
 //   affectedFiles:
@@ -62,6 +63,7 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
+//   startColumn: 24
 // 3: UncertainNullablePlatformExpressionUsageIssue
 //   actualType: kotlin/String!
 //   affectedFiles:
@@ -69,6 +71,7 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
+//   startColumn: 13
 // 4: UncertainNullablePlatformExpressionUsageIssue
 //   actualType: kotlin/String!
 //   affectedFiles:
@@ -76,6 +79,7 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
+//   startColumn: 46
 // 5: UncertainNullablePlatformExpressionUsageIssue
 //   actualType: kotlin/String!
 //   affectedFiles:
@@ -83,3 +87,4 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   content: uri.getScheme()
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
+//   startColumn: 40

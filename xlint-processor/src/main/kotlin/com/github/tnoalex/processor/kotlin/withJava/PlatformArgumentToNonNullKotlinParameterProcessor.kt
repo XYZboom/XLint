@@ -1,9 +1,9 @@
 package com.github.tnoalex.processor.kotlin.withJava
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.PlatformArgumentPassedToNonNullKotlinParamIssue
 import com.github.tnoalex.processor.utils.filePath
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
@@ -64,7 +64,7 @@ class PlatformArgumentToNonNullKotlinParameterProcessor : IJavaProcessor {
                     PlatformArgumentPassedToNonNullKotlinParamIssue(
                         expression.filePath,
                         argument.text,
-                        argument.startLine,
+                        argument.startPosition,
                         kotlinFunction.name ?: continue,
                         paramIndex
                     )

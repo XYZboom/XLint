@@ -6,13 +6,13 @@ import com.github.tnoalex.issues.XLintIssueBundle
 class NonNullAssertionOnNullableTypeIssue(
     affectedFile: String,
     content: String,
-    startLine: Int,
+    startPosition: Pair<Int, Int>,
 ) : NonNullAssertionIssue(
     XLintIssueBundle.message("issue.name.NonNullAssertionOnNullableTypeIssue"),
     affectedFile,
     content,
     normal,
-    startLine
+    startPosition
 ) {
     companion object {
         @JvmStatic

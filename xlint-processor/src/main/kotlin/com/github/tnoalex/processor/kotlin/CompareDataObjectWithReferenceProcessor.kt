@@ -1,10 +1,10 @@
 package com.github.tnoalex.processor.kotlin
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.CompareDataObjectWithReferenceIssue
 import com.github.tnoalex.processor.utils.filePath
 import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
-import com.github.tnoalex.processor.utils.startLine
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
@@ -54,7 +54,7 @@ class CompareDataObjectWithReferenceProcessor : IKotlinProcessor {
                             expression.text,
                             leftRef.name.asString(),
                             rightRef.name.asString(),
-                            expression.startLine
+                            expression.startPosition
                         )
                     )
                 }

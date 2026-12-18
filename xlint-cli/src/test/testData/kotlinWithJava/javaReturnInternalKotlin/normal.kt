@@ -21,3 +21,4 @@ class KtNotInternal
 //   javaMethodName: func
 //   kotlinClassFqNames:
 //     - KtInternal
+//   startColumn: 12

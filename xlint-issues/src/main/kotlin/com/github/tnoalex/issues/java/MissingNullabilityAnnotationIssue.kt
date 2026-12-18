@@ -10,7 +10,7 @@ class MissingNullabilityAnnotationIssue(
     affectedFile: String,
     val classFqName: String?,
     val functionName: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val target: String,
     val parameterIndex: Int? = null,
     val parameterName: String? = null,
@@ -19,7 +19,9 @@ class MissingNullabilityAnnotationIssue(
     Severity.SUGGESTION,
     ConfidenceLevel.LOW,
     AnalysisHierarchyEnum.MEMBER,
-    hashSetOf(affectedFile)
+    hashSetOf(affectedFile),
+    null,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -28,7 +30,6 @@ class MissingNullabilityAnnotationIssue(
 
         if (classFqName != other.classFqName) return false
         if (functionName != other.functionName) return false
-        if (startLine != other.startLine) return false
         if (target != other.target) return false
         if (parameterIndex != other.parameterIndex) return false
         if (parameterName != other.parameterName) return false
@@ -40,7 +41,6 @@ class MissingNullabilityAnnotationIssue(
         var result = super.hashCode()
         result = 31 * result + (classFqName?.hashCode() ?: 0)
         result = 31 * result + functionName.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + target.hashCode()
         result = 31 * result + (parameterIndex?.hashCode() ?: 0)
         result = 31 * result + (parameterName?.hashCode() ?: 0)

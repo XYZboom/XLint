@@ -26,3 +26,4 @@ public class JavaVoidReturn {
 //     - ImplicitSingleExprFunctionSample0.kt
 //   content: fun test0() = java.lang.String.valueOf(1)
 //   functionSignature: implicitSingleExprFunction.test0()
+//   startColumn: 1

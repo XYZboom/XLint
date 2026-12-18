@@ -11,13 +11,15 @@ import com.github.tnoalex.specs.FormatterSpec
 sealed class InternalExposedIssue(
     affectedFiles: HashSet<String>,
     val javaClassFqName: String,
+    startPosition: Pair<Int, Int>? = null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.InternalExposedIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.CLASS,
     affectedFiles,
-    null
+    null,
+    startPosition
 ) {
 
     override fun unwrap(spec: FormatterSpec): LinkedHashMap<String, Any> {

@@ -6,7 +6,7 @@ import com.github.tnoalex.issues.*
 class NullablePassedToPlatformParamIssue(
     affectedFile: String,
     content: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val calledFunctionFile: String,
     val calledFunctionName: String,
     val calledFunctionStartLine: Int,
@@ -17,7 +17,8 @@ class NullablePassedToPlatformParamIssue(
     normal,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     companion object {
         @JvmStatic
@@ -31,7 +32,6 @@ class NullablePassedToPlatformParamIssue(
 
         other as NullablePassedToPlatformParamIssue
 
-        if (startLine != other.startLine) return false
         if (calledFunctionFile != other.calledFunctionFile) return false
         if (calledFunctionName != other.calledFunctionName) return false
         if (calledFunctionStartLine != other.calledFunctionStartLine) return false
@@ -42,7 +42,6 @@ class NullablePassedToPlatformParamIssue(
 
     override fun hashCode(): Int {
         var result = super.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + calledFunctionFile.hashCode()
         result = 31 * result + calledFunctionName.hashCode()
         result = 31 * result + calledFunctionStartLine

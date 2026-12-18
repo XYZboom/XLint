@@ -28,17 +28,21 @@ class Test {
 //   caller: "javaClass.getResourceAsStream(\"route_guide_db.json\")"
 //   content: "javaClass.getResourceAsStream(\"route_guide_db.json\")"
 //   smartCastedActualType: no smart cast
+//   startColumn: 30
 // 2: UncertainNullablePlatformCallerIssue
 //   affectedFiles:
 //     - src/main/kotlin/unclearPlantformCaller/main.kt
 //   caller: A.func(A())
 //   content: A.func(A())
 //   smartCastedActualType: no smart cast
+//   startColumn: 9
 // 3: NonNullAssertionOnPlatformTypeIssue
 //   affectedFiles:
 //     - src/main/kotlin/unclearPlantformCaller/main.kt
 //   content: A.func(A())!!
+//   startColumn: 9
 // 4: NonNullAssertionOnPlatformTypeIssue
 //   affectedFiles:
 //     - src/main/kotlin/unclearPlantformCaller/main.kt
 //   content: A.func(A())!!
+//   startColumn: 10

@@ -10,7 +10,7 @@ class NonJVMStaticCompanionFunctionIssue(
     affectedFile: String,
     functionFqName: String,
     valueParamList: List<String>?,
-    startLine: Int,
+    startPosition: Pair<Int, Int>,
     content: String?
 ) : FunctionTypeIssue(
     XLintIssueBundle.message("issue.name.NonJVMStaticCompanionFunctionIssue"),
@@ -21,5 +21,5 @@ class NonJVMStaticCompanionFunctionIssue(
     content,
     functionFqName,
     valueParamList,
-    startLine
+    startPosition
 )

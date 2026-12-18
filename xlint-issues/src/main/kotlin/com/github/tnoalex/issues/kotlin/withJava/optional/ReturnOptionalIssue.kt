@@ -4,8 +4,8 @@ class ReturnOptionalIssue(
     affectedFile: String,
     val classFqName: String?,
     val functionName: String,
-    val startLine: Int,
-) : OptionalInKotlinIssue(affectedFile) {
+    startPosition: Pair<Int, Int>,
+) : OptionalInKotlinIssue(affectedFile, startPosition) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -15,7 +15,6 @@ class ReturnOptionalIssue(
 
         if (classFqName != other.classFqName) return false
         if (functionName != other.functionName) return false
-        if (startLine != other.startLine) return false
 
         return true
     }
@@ -24,7 +23,6 @@ class ReturnOptionalIssue(
         var result = super.hashCode()
         result = 31 * result + (classFqName?.hashCode() ?: 0)
         result = 31 * result + functionName.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

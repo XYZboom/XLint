@@ -9,14 +9,15 @@ import com.github.tnoalex.issues.Severity
 class UnusedImportIssue(
     affectedFiles: HashSet<String>,
     val unusedImports: List<String>,
-    val startLine: Int
+    startPosition: Pair<Int, Int>
 ) : Issue(
     XLintIssueBundle.message("issue.name.UnusedImportIssue"),
     Severity.CODE_SMELL,
     ConfidenceLevel.COMPLETELY_TRUSTWORTHY,
     AnalysisHierarchyEnum.FILE,
     affectedFiles,
-    null
+    null,
+    startPosition
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -25,14 +26,12 @@ class UnusedImportIssue(
 
         other as UnusedImportIssue
 
-        if (startLine != other.startLine) return false
         return unusedImports == other.unusedImports
     }
 
     override fun hashCode(): Int {
         var result = super.hashCode()
         result = 31 * result + unusedImports.hashCode()
-        result = 31 * result + startLine
         return result
     }
 }

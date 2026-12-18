@@ -40,3 +40,4 @@ public class UseInJava {
 //   calledByJava: true
 //   content: throw IOException()
 //   ignoredExceptions: java.io.IOException
+//   startColumn: 5

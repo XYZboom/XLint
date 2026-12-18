@@ -1,5 +1,6 @@
 package com.github.tnoalex.processor.kotlin.withJava
 
+import com.github.tnoalex.processor.utils.startPosition
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.ProvideImmutableCollectionIssue
 import com.github.tnoalex.processor.utils.*
@@ -80,7 +81,7 @@ class ProvideImmutableCollectionProcessor : IJavaProcessor {
                         },
                         ktOrigin is KtNamedFunction,
                         ktOrigin is KtParameter,
-                        expression.startLine,
+                        expression.startPosition,
                         expression.text,
                         className
                     )

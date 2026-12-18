@@ -46,7 +46,9 @@ fun factorial4(n: Int, acc: Int = 1): Int { // EXPECT: 2
 //   affectedFiles:
 //     - TailRecursionSample0.kt
 //   functionSignature: optimizedTailRecursion.factorial0(n,acc)
+//   startColumn: 1
 // 2: OptimizedTailRecursionIssue
 //   affectedFiles:
 //     - TailRecursionSample0.kt
 //   functionSignature: optimizedTailRecursion.factorial4(n,acc)
+//   startColumn: 1

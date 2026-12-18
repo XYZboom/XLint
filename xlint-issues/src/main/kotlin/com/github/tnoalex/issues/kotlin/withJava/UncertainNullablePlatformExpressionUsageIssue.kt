@@ -7,7 +7,7 @@ import com.github.tnoalex.issues.*
 class UncertainNullablePlatformExpressionUsageIssue(
     affectedFile: String,
     content: String,
-    val startLine: Int,
+    startPosition: Pair<Int, Int>,
     val expectType: String,
     val actualType: String,
     val smartCastedActualType: String,
@@ -18,7 +18,8 @@ class UncertainNullablePlatformExpressionUsageIssue(
     confidenceLevel,
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
-    content
+    content,
+    startPosition
 ) {
     companion object {
         @JvmStatic
@@ -34,7 +35,6 @@ class UncertainNullablePlatformExpressionUsageIssue(
 
         other as UncertainNullablePlatformExpressionUsageIssue
 
-        if (startLine != other.startLine) return false
         if (expectType != other.expectType) return false
         if (actualType != other.actualType) return false
         if (smartCastedActualType != other.smartCastedActualType) return false
@@ -44,7 +44,6 @@ class UncertainNullablePlatformExpressionUsageIssue(
 
     override fun hashCode(): Int {
         var result = super.hashCode()
-        result = 31 * result + startLine
         result = 31 * result + expectType.hashCode()
         result = 31 * result + actualType.hashCode()
         result = 31 * result + smartCastedActualType.hashCode()
