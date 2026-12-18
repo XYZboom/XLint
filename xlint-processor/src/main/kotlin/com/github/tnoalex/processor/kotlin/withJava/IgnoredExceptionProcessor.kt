@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.javaInterop.KaElementJavaView
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolVisibility
 import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.classId
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
@@ -122,11 +123,11 @@ class IgnoredExceptionProcessor : IJavaProcessor, IKotlinProcessor {
 
         @OptIn(KaExperimentalApi::class)
         private fun KaSession.reportIfIsCheckedException(element: KtExpression, type: KaType, calledByJava: Boolean) {
-            if (type.isClassType(JAVA_RUNTIME_EXCEPTION_CLASS_ID)) return
+            if (type.classId == JAVA_RUNTIME_EXCEPTION_CLASS_ID) return
             var anySuperIsRuntimeException = false
             for (superType in type.allSupertypes) {
-                if (superType.isClassType(JAVA_ERROR_CLASS_ID)) return
-                if (superType.isClassType(JAVA_RUNTIME_EXCEPTION_CLASS_ID)) {
+                if (superType.classId == JAVA_ERROR_CLASS_ID) return
+                if (superType.classId == JAVA_RUNTIME_EXCEPTION_CLASS_ID) {
                     anySuperIsRuntimeException = true
                     break
                 }

@@ -24,6 +24,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.classId
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -135,9 +136,9 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
         }
 
         private fun KaSession.isOptional(kotlinType: KaType): Boolean {
-            return kotlinType.isClassType(OPTIONAL_CLASS_ID) ||
-                    kotlinType.upperBoundIfFlexible().isClassType(OPTIONAL_CLASS_ID) ||
-                    kotlinType.lowerBoundIfFlexible().isClassType(OPTIONAL_CLASS_ID)
+            return kotlinType.classId == OPTIONAL_CLASS_ID ||
+                    kotlinType.upperBoundIfFlexible().classId == OPTIONAL_CLASS_ID ||
+                    kotlinType.lowerBoundIfFlexible().classId == OPTIONAL_CLASS_ID
         }
 
         private fun KaSession.checkProperty(property: KtProperty) {

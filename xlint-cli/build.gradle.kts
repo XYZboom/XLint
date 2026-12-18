@@ -4,10 +4,9 @@ import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.PathSensitivity
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("com.github.johnrengelman.shadow") version "8.1.1"
+    id("com.gradleup.shadow") version "8.3.3"
     application
 }
 
@@ -39,6 +38,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.20")
     implementation("com.github.ajalt.clikt:clikt:4.2.2")
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.10.2")
     testImplementation("com.google.code.gson:gson:2.10.1")
     testImplementation(project(":xlint-issues"))
@@ -87,10 +87,6 @@ tasks.shadowDistZip {
 
 application {
     mainClass.set("com.github.tnoalex.MainKt")
-}
-val compileKotlin: KotlinCompile by tasks
-compileKotlin.compilerOptions {
-    freeCompilerArgs.set(listOf("-Xcontext-parameters"))
 }
 
 val testDataSourceDir = layout.projectDirectory.dir("src/test/testData")

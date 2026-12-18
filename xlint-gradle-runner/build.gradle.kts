@@ -1,5 +1,5 @@
 plugins {
-    id("com.github.johnrengelman.shadow") version "8.1.1"
+    id("com.gradleup.shadow") version "8.3.3"
 }
 
 val intellijRegistryProperties by configurations.creating {
@@ -14,6 +14,7 @@ dependencies {
     runtimeOnly(project(":xlint-processor"))
     runtimeOnly(project(":xlint-jar-infer-service"))
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     // The Kotlin Analysis API's IntelliJ component jars bundle an older misc/registry.properties
     // that lacks keys read by java-psi-impl; merge the matching util jar's registry resource only,
     // without adding util classes that duplicate the shaded IntelliJ implementation components.

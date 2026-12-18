@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-
 plugins {
     id("com.google.devtools.ksp")
 }
@@ -10,8 +8,4 @@ dependencies {
     ksp(project(":xlint-ksp"))
     implementation(project(":xlint-issues"))
     testImplementation("org.jetbrains.kotlin:kotlin-test")
-}
-val compileKotlin: KotlinCompile by tasks
-compileKotlin.compilerOptions {
-    freeCompilerArgs.set(listOf("-Xcontext-parameters"))
 }

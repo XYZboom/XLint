@@ -32,7 +32,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
     private val disposable: Disposable = Disposer.newDisposable()
 
     override val classpath: List<Path> = compilerSpec.classpath
-    private lateinit var sourceModule: KaSourceModule
+    private val sourceModule: KaSourceModule
     private val session: StandaloneAnalysisAPISession
 
     val module get() = sourceModule
@@ -55,6 +55,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
     }
 
     init {
+        var createdSourceModule: KaSourceModule? = null
         session = buildStandaloneAnalysisAPISession(disposable) {
             this@CliCompilerEnvironmentContext.project = project
             // Required for autocorrect/PSI mutation support during Java PSI resolution.
@@ -107,7 +108,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
                     )
                 }
 
-                sourceModule = addModule(
+                createdSourceModule = addModule(
                     buildKtSourceModule {
                         moduleName = "source"
                         platform = targetPlatform
@@ -121,6 +122,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
                 )
             }
         }
+        sourceModule = createdSourceModule ?: error("Source module was not created")
         registerJavaPsiExtensionPoints()
     }
 
