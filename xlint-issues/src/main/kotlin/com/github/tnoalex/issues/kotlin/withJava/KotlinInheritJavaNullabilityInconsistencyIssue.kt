@@ -11,7 +11,7 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
     val classFqName: String?,
     val functionName: String,
     startPosition: Pair<Int, Int>,
-    val parameterIndices: List<Int>,
+    val parameterIndex: Int?,
     val returnTypeInconsistent: Boolean,
 ) : Issue(
     XLintIssueBundle.message("issue.name.KotlinInheritJavaNullabilityInconsistencyIssue"),
@@ -31,7 +31,7 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
 
         if (classFqName != other.classFqName) return false
         if (functionName != other.functionName) return false
-        if (parameterIndices != other.parameterIndices) return false
+        if (parameterIndex != other.parameterIndex) return false
         if (returnTypeInconsistent != other.returnTypeInconsistent) return false
         return true
     }
@@ -40,7 +40,7 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
         var result = super.hashCode()
         result = 31 * result + (classFqName?.hashCode() ?: 0)
         result = 31 * result + functionName.hashCode()
-        result = 31 * result + parameterIndices.hashCode()
+        result = 31 * result + (parameterIndex?.hashCode() ?: 0)
         result = 31 * result + returnTypeInconsistent.hashCode()
         return result
     }

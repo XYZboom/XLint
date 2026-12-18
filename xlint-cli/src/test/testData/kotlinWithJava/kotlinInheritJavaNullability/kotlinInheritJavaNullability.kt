@@ -39,8 +39,7 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformParam
-//   parameterIndices:
-//     - 0
+//   parameterIndex: 0
 //   returnTypeInconsistent: false
 //   startColumn: 32
 // 2: KotlinInheritJavaNullabilityInconsistencyIssue
@@ -48,7 +47,6 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformReturn
-//   parameterIndices: []
 //   returnTypeInconsistent: true
 //   startColumn: 36
 // 3: KotlinInheritJavaNullabilityInconsistencyIssue
@@ -56,8 +54,7 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
-//   parameterIndices:
-//     - 0
+//   parameterIndex: 0
 //   returnTypeInconsistent: false
 //   startColumn: 9
 // 4: KotlinInheritJavaNullabilityInconsistencyIssue
@@ -65,8 +62,7 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
-//   parameterIndices:
-//     - 1
+//   parameterIndex: 1
 //   returnTypeInconsistent: false
 //   startColumn: 9
 // 5: KotlinInheritJavaNullabilityInconsistencyIssue
@@ -74,6 +70,5 @@ class Sub : JavaBase() {
 //     - kotlin/Sub.kt
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
-//   parameterIndices: []
 //   returnTypeInconsistent: true
 //   startColumn: 8

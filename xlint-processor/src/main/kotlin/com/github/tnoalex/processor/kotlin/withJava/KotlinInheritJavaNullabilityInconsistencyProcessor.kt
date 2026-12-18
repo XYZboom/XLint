@@ -69,7 +69,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                             classFqName,
                             functionName,
                             position,
-                            listOf(index),
+                            index,
                             false
                         )
                     )
@@ -85,7 +85,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                         classFqName,
                         functionName,
                         position,
-                        emptyList(),
+                        null,
                         true
                     )
                 )
