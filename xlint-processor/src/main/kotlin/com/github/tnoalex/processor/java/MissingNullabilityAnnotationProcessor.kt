@@ -165,7 +165,7 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
             val annotated = annotations.any(::isNullabilityAnnotation) ||
                 fieldType.annotations.any(::isNullabilityAnnotation)
             if (annotated) return null
-            return nameIdentifier?.startLine ?: startLine
+            return nameIdentifier.startLine
         }
     }
 

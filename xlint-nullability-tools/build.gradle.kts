@@ -6,6 +6,7 @@ dependencies {
     // javac Suppliers; keep this pinned with the NullAway/Error Prone test baseline.
     runtimeOnly("com.google.errorprone:error_prone_check_api:2.27.0")
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
 }
 
 tasks.test {

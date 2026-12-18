@@ -64,7 +64,8 @@ internal object AndroidSourceSetSupport {
         }
         for (configuration in configurations) {
             try {
-                configuration.resolvedConfiguration.lenientConfiguration.files
+                configuration.incoming.artifactView { view -> view.lenient(true) }
+                    .files.files
                     .filter { it.exists() }
                     .forEach(classpath::add)
             } catch (_: Throwable) {

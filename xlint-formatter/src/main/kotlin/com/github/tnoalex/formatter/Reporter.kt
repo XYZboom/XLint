@@ -60,7 +60,6 @@ class Reporter(private val formatterSpec: FormatterSpec, private val context: IC
                 FormatterTypeEnum.XML -> XmlFormatter()
                 FormatterTypeEnum.HTML -> HtmlFormatter()
                 FormatterTypeEnum.TEXT -> TextFormatter()
-                else -> throw RuntimeException("Can not found formatter with type $type")
             }
         }
 

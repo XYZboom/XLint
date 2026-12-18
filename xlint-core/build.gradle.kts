@@ -1,5 +1,4 @@
 import java.time.ZonedDateTime
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 dependencies {
     api(project(":xlint-nullability-model"))
@@ -8,6 +7,7 @@ dependencies {
     implementation("org.slf4j:slf4j-api:2.0.12")
     implementation("com.google.code.gson:gson:2.10.1")
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     implementation("org.yaml:snakeyaml:2.2")
     api("ch.qos.logback:logback-classic:1.4.14")
     implementation("org.mvel:mvel2:2.5.0.Final")
@@ -16,10 +16,13 @@ dependencies {
     api("org.jetbrains.kotlin:kotlin-analysis-api:2.5.0")
 }
 
+val xlintMetaVersion = version.toString()
+val xlintMetaResourceDir = sourceSets.main.get().resources.srcDirs.first()
+
 tasks.register("writeProperties") {
     doLast {
         val properties = mapOf(
-            "meta.XLintVersion" to project.version,
+            "meta.XLintVersion" to xlintMetaVersion,
             "meta.XLintBuildTime" to ZonedDateTime.now()
         )
 
@@ -27,8 +30,7 @@ tasks.register("writeProperties") {
             "$key=$value"
         }
 
-        val resourceDir = sourceSets.main.get().resources.srcDirs.first()
-        val propertyFile = File(resourceDir, "xlint-meta.properties")
+        val propertyFile = File(xlintMetaResourceDir, "xlint-meta.properties")
         if (!propertyFile.exists()) {
             propertyFile.createNewFile()
         }
@@ -39,8 +41,4 @@ tasks.register("writeProperties") {
 
 tasks.getByName("compileJava") {
     dependsOn("writeProperties")
-}
-val compileKotlin: KotlinCompile by tasks
-compileKotlin.compilerOptions {
-    freeCompilerArgs.set(listOf("-Xcontext-parameters"))
 }
