@@ -228,14 +228,14 @@ object KotlinDeclarationSkeletonGenerator {
                     }
                 }
             } else if (psi.secondaryConstructors.isEmpty()) {
-                addDefaultConstructor(skeleton, outerName)
+                addDefaultConstructor(skeleton, symbol, outerName)
             }
             for (constructor in psi.secondaryConstructors) {
                 emitConstructor(constructor, skeleton, outerName)
             }
         } else if (psi is KtClass && symbol.classKind == KaClassKind.INTERFACE) {
             if (psi.primaryConstructor == null && psi.secondaryConstructors.isEmpty()) {
-                addDefaultConstructor(skeleton, null)
+                addDefaultConstructor(skeleton, symbol, null)
             }
         }
 
@@ -309,6 +309,7 @@ object KotlinDeclarationSkeletonGenerator {
             suffix = emptyList(),
             jvmOverloads = hasAnnotation(constructor, "JvmOverloads"),
         )
+        val constructorAccess = accessForVisibility(constructor.symbol.visibility)
         for (params in overloads) {
             val descriptor = "(${params.joinToString("") { it.descriptor }})V"
             val signature = signatureOrNull(
@@ -319,7 +320,7 @@ object KotlinDeclarationSkeletonGenerator {
             )
             owner.addMethod(
                 SkeletonMethod(
-                    access = Opcodes.ACC_PUBLIC,
+                    access = constructorAccess,
                     name = "<init>",
                     descriptor = descriptor,
                     returnNullable = null,
@@ -334,7 +335,11 @@ object KotlinDeclarationSkeletonGenerator {
         }
     }
 
-    private fun addDefaultConstructor(owner: SkeletonClass, outerInternalName: String?) {
+    private fun addDefaultConstructor(
+        owner: SkeletonClass,
+        classSymbol: KaClassSymbol,
+        outerInternalName: String?,
+    ) {
         val prefix = if (outerInternalName != null) {
             listOf(
                 ParamSpec(
@@ -350,7 +355,7 @@ object KotlinDeclarationSkeletonGenerator {
         }
         owner.addMethod(
             SkeletonMethod(
-                access = Opcodes.ACC_PUBLIC,
+                access = accessForVisibility(classSymbol.visibility),
                 name = "<init>",
                 descriptor = "(${prefix.joinToString("") { it.descriptor }})V",
                 returnNullable = null,
@@ -967,11 +972,7 @@ object KotlinDeclarationSkeletonGenerator {
     }
 
     private fun classAccess(symbol: KaClassSymbol): Int {
-        var access = when (symbol.visibility) {
-            KaSymbolVisibility.PROTECTED -> Opcodes.ACC_PROTECTED
-            KaSymbolVisibility.PUBLIC -> Opcodes.ACC_PUBLIC
-            else -> Opcodes.ACC_PUBLIC
-        }
+        var access = accessForVisibility(symbol.visibility)
         access = access or Opcodes.ACC_SUPER
         when (symbol.classKind) {
             KaClassKind.INTERFACE -> access = access or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT
@@ -1015,7 +1016,11 @@ object KotlinDeclarationSkeletonGenerator {
     }
 
     private fun accessForVisibility(visibility: KaSymbolVisibility): Int {
-        return if (visibility == KaSymbolVisibility.PROTECTED) Opcodes.ACC_PROTECTED else Opcodes.ACC_PUBLIC
+        return when (visibility) {
+            KaSymbolVisibility.PRIVATE -> Opcodes.ACC_PRIVATE
+            KaSymbolVisibility.PROTECTED -> Opcodes.ACC_PROTECTED
+            else -> Opcodes.ACC_PUBLIC
+        }
     }
 
     private fun ClassId.toInternalName(): String {

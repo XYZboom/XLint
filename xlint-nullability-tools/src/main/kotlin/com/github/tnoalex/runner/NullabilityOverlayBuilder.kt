@@ -441,9 +441,11 @@ object NullabilityOverlayBuilder {
     }
 
     private fun merge(existing: JavaNullability?, incoming: JavaNullability): JavaNullability {
-        if (existing == null || existing == JavaNullability.UNKNOWN) return incoming
+        if (existing == null) return incoming
+        if (existing == JavaNullability.UNKNOWN) return JavaNullability.UNKNOWN
         if (existing == incoming) return existing
-        // Contradictory facts are kept conservative; do not emit an arbitrary winner.
+        // Contradictory facts stay conflicted even if a later fact repeats an
+        // earlier value; the result must not depend on input order.
         return JavaNullability.UNKNOWN
     }
 

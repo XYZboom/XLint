@@ -391,6 +391,7 @@ private object JSpecifyAnnotationJar {
                 }
             }
             cached = jar
+            jar.toFile().deleteOnExit()
             return jar
         }
     }

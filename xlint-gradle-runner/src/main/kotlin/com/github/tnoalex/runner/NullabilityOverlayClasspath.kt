@@ -70,9 +70,9 @@ object NullabilityOverlayClasspath {
                     annotations += cached.annotationsWritten
                     if (cached.cacheHit) hits++
                 }
-            } catch (t: Throwable) {
+            } catch (e: Exception) {
                 System.err.println(
-                    "XLint: unable to build nullability overlay for $entry: ${t.message}"
+                    "XLint: unable to build nullability overlay for $entry: ${e.message}"
                 )
                 result.add(entry)
             }

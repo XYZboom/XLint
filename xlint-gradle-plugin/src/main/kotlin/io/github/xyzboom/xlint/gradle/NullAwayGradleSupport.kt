@@ -123,6 +123,12 @@ internal class NullAwayGradleSupport(
                 task.jdkHome.set(
                     extension.jdkHome.orElse(project.providers.systemProperty("java.home"))
                 )
+                task.compileClasspathFingerprint.set(project.provider {
+                    fingerprintFiles(collectKotlinSkeletonClasspath())
+                })
+                task.jdkHomeFingerprint.set(project.provider {
+                    "${extension.jdkHome.orNull.orEmpty()}|${System.getProperty("java.version")}"
+                })
                 task.outputFile.set(annotatorExtension.kotlinSkeletonJar)
                 task.onlyIf {
                     annotatorExtension.enabled.get() &&
@@ -382,6 +388,17 @@ internal class NullAwayGradleSupport(
                 ?.forEach(result::add)
         }
         return result.toList()
+    }
+
+    private fun fingerprintFiles(files: Collection<File>): String {
+        val canonical = files
+            .filter { it.exists() }
+            .map { "${it.absolutePath}:${it.length()}:${it.lastModified()}" }
+            .sorted()
+            .joinToString("\n")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private fun hasKotlinSources(): Boolean {

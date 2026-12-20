@@ -24,6 +24,26 @@ import java.security.MessageDigest
 class NullabilityOverlayCache(
     private val cacheDir: Path,
 ) {
+    init {
+        runCatching { cleanupStaleTempDirs() }
+    }
+
+    private fun cleanupStaleTempDirs() {
+        if (!Files.isDirectory(cacheDir)) return
+        val cutoff = System.currentTimeMillis() - STALE_TEMP_MAX_AGE_MILLIS
+        Files.newDirectoryStream(cacheDir, ".tmp-*").use { entries ->
+            for (entry in entries) {
+                try {
+                    if (Files.getLastModifiedTime(entry).toMillis() < cutoff) {
+                        deleteRecursively(entry)
+                    }
+                } catch (_: IOException) {
+                    // Cleanup is best-effort; a live writer may still own the directory.
+                }
+            }
+        }
+    }
+
     data class CachedOverlayResult(
         val overlayPath: Path,
         val cacheHit: Boolean,
@@ -124,6 +144,12 @@ class NullabilityOverlayCache(
         val entryDir = cacheDir.resolve(fingerprint)
         readCached(entryDir, overlayFileName, overlayIsDirectory, fingerprint, cacheHit = true)?.let {
             return it
+        }
+        if (Files.exists(entryDir)) {
+            // A partial or corrupt published entry must not poison this
+            // fingerprint forever. Remove it and rebuild from the temp dir.
+            runCatching { deleteRecursively(entryDir) }
+                .onFailure { throw IOException("Unable to remove invalid cache entry: $entryDir", it) }
         }
         Files.createDirectories(cacheDir)
         val tempDir = Files.createTempDirectory(cacheDir, ".tmp-")
@@ -293,6 +319,7 @@ class NullabilityOverlayCache(
         const val DIR_OUTPUT = "classes"
         const val METADATA_FILE = "metadata.txt"
         const val METADATA_VERSION = "1"
+        const val STALE_TEMP_MAX_AGE_MILLIS = 24L * 60L * 60L * 1000L
         val ANNOTATION_FORMAT = listOf(
             "xlint-nullability-overlay",
             NullabilityOverlayBuilder.BUILDER_VERSION,

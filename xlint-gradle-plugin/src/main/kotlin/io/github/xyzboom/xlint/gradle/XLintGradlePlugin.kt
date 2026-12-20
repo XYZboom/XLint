@@ -202,6 +202,7 @@ class XLintGradlePlugin : Plugin<Project> {
             confidenceLevel = extension.confidenceLevel.get(),
             enabledProcessors = enabledProcessors,
             disabledProcessors = disabledProcessors,
+            overlayCacheDir = extension.overlayCacheDir.orNull?.asFile?.absolutePath,
             extendRulePath = null,
             nullability = buildNullabilityConfig(extension, analyzerSupports),
         )

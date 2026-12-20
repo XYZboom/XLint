@@ -37,20 +37,13 @@ class XLintApplication private constructor(
         var result: XLintContext? = null
         var processors: List<IProcessor> = emptyList()
         var includedFilePaths: Set<Path> = emptySet()
-        var hooksStarted = false
         var hooksFinished = false
 
         compilerEnvContext.runKotlinAnalyze {
             val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
             result = context
-            val providers = ServiceLoader.load(IProcessorProvider::class.java)
-            processors = selectProcessors(providers, analyzerSpec.debugSpec)
-
-            // Load config once and inject into each processor
-            val config = loadConfig(analyzerSpec.extendRulePath)
-            for (processor in processors) {
-                processor.configure(config)
-            }
+            processors = loadProcessors()
+            configureProcessors(processors)
 
             includedFilePaths = resolveIncludedFilePaths(
                 analyzerSpec.includeFiles,
@@ -60,7 +53,6 @@ class XLintApplication private constructor(
                 for (processor in processors) {
                     processor.onBeforeProcess()
                 }
-                hooksStarted = true
                 for (ktSource in compilerEnvContext.ktSourceFiles) {
                     if (!ktSource.isIncludedInAnalysis(includedFilePaths)) continue
                     for (processor in processors.asSequence().filterIsInstance<IKotlinProcessor>()) {
@@ -94,22 +86,19 @@ class XLintApplication private constructor(
                 hooksFinished = true
             }
         }
-        if (!hooksStarted) {
-            // No Kotlin or Java files were processed; still run lifecycle hooks once.
-            compilerEnvContext.runAnalyze {
-                val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
-                result = context
-                val providers = ServiceLoader.load(IProcessorProvider::class.java)
-                processors = selectProcessors(providers, analyzerSpec.debugSpec)
-                val config = loadConfig(analyzerSpec.extendRulePath)
-                for (processor in processors) processor.configure(config)
-                with(context) {
-                    processors.forEach { it.onBeforeProcess() }
-                    processors.forEach { it.onAfterProcess() }
-                }
-            }
-        }
         return result!!
+    }
+
+    private fun loadProcessors(): List<IProcessor> {
+        val providers = ServiceLoader.load(IProcessorProvider::class.java)
+        return selectProcessors(providers, analyzerSpec.debugSpec)
+    }
+
+    private fun configureProcessors(processors: List<IProcessor>) {
+        val config = loadConfig(analyzerSpec.extendRulePath)
+        for (processor in processors) {
+            processor.configure(config)
+        }
     }
 }
 
@@ -118,16 +107,22 @@ internal fun selectProcessors(
     debugSpec: DebugSpec,
 ): List<IProcessor> {
     val providerList = providers.toList()
+    val allProcessors = providerList.flatMap { it.getAllProcessors() }
+    val byName = allProcessors.associateBy { it::class.java.simpleName }
+    val requested = debugSpec.disableAnyElse + debugSpec.enableAnyElse
+    val unknown = requested.filterNot { it in byName }.distinct()
+    require(unknown.isEmpty()) {
+        "Unknown processor(s): ${unknown.joinToString(", ")}. " +
+            "Available: ${byName.keys.sorted().joinToString(", ")}"
+    }
     val allowList = debugSpec.disableAnyElse
     if (allowList.isNotEmpty()) {
-        return providerList.flatMap { it.getProcessorFromNames(allowList) }
+        val allowed = allowList.toSet()
+        return allProcessors.filter { it::class.java.simpleName in allowed }
     }
     val denyList = debugSpec.enableAnyElse.toSet()
-    if (denyList.isEmpty()) {
-        return providerList.flatMap { it.getAllProcessors() }
-    }
-    return providerList.flatMap { it.getAllProcessors() }
-        .filterNot { it::class.java.simpleName in denyList }
+    if (denyList.isEmpty()) return allProcessors
+    return allProcessors.filterNot { it::class.java.simpleName in denyList }
 }
 
 internal fun resolveIncludedFilePaths(includeFiles: List<String>, sourceRoot: Path?): Set<Path> {

@@ -54,6 +54,12 @@ abstract class NullAwayKotlinSkeletonTask : DefaultTask() {
     @get:Internal
     abstract val jdkHome: Property<String>
 
+    @get:Input
+    abstract val compileClasspathFingerprint: Property<String>
+
+    @get:Input
+    abstract val jdkHomeFingerprint: Property<String>
+
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
 
