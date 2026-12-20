@@ -169,6 +169,27 @@ class NullabilityOverlayAarAndCacheTest {
     }
 
     @Test
+    fun `overlay cache rebuilds a corrupt published entry`() {
+        val sourceJar = tempDir.resolve("lib.jar")
+        writeClassesJar(sourceJar)
+        val cacheDir = tempDir.resolve("cache-corrupt")
+        val cache = NullabilityOverlayCache(cacheDir)
+        val facts = listOf(
+            methodFact("nullable", "()Ljava/lang/String;", Element.Return, JavaNullability.NULLABLE),
+        )
+
+        val first = cache.buildJar(sourceJar, facts)
+        assertFalse(first.cacheHit)
+        Files.deleteIfExists(first.overlayPath.parent.resolve("metadata.txt"))
+
+        val rebuilt = cache.buildJar(sourceJar, facts)
+        assertFalse(rebuilt.cacheHit)
+        assertEquals(first.fingerprint, rebuilt.fingerprint)
+        assertTrue(Files.isRegularFile(rebuilt.overlayPath))
+        assertTrue(cache.buildJar(sourceJar, facts).cacheHit)
+    }
+
+    @Test
     fun `overlay cache supports class directories with hit and miss`() {
         val classesDir = tempDir.resolve("classes")
         Files.createDirectories(classesDir.resolve("lib"))

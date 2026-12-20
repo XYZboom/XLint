@@ -8,7 +8,9 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
@@ -61,7 +63,8 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:Input
     abstract val cacheFingerprint: Property<String>
 
-    @get:Internal
+    @get:InputFile
+    @get:Optional
     abstract val kotlinSkeletonJar: RegularFileProperty
 
     @get:Inject

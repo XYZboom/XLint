@@ -128,6 +128,34 @@ class NullabilityOverlayBuilderTest {
         assertTrue(Files.readAllBytes(classFile).contentEquals(classBytes), "source class must be untouched")
     }
 
+    @Test
+    fun `conflicting facts are order independent`() {
+        val classesDir = tempDir.resolve("conflict-classes")
+        Files.createDirectories(classesDir.resolve("lib"))
+        Files.write(classesDir.resolve("lib/Lib.class"), buildClassWithMethodAndField())
+        val nullable = methodFact("nullable", "()Ljava/lang/String;", Element.Return, JavaNullability.NULLABLE)
+        val nonNull = methodFact("nullable", "()Ljava/lang/String;", Element.Return, JavaNullability.NONNULL)
+
+        val first = NullabilityOverlayBuilder.buildClassesDir(
+            classesDir,
+            listOf(nullable, nonNull, nullable),
+            tempDir.resolve("conflict-out-1"),
+        )
+        val second = NullabilityOverlayBuilder.buildClassesDir(
+            classesDir,
+            listOf(nullable, nullable, nonNull),
+            tempDir.resolve("conflict-out-2"),
+        )
+
+        assertEquals(0, first.annotationsWritten)
+        assertEquals(0, second.annotationsWritten)
+        assertEquals(first.skippedFacts, second.skippedFacts)
+        assertEquals(
+            collectClassFileTypeAnnotations(tempDir.resolve("conflict-out-1/lib/Lib.class")),
+            collectClassFileTypeAnnotations(tempDir.resolve("conflict-out-2/lib/Lib.class")),
+        )
+    }
+
     private fun methodFact(
         name: String,
         descriptor: String,

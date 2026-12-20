@@ -2,6 +2,7 @@ package io.github.xyzboom.xlint.gradle
 
 import org.gradle.api.Action
 import org.gradle.api.NamedDomainObjectContainer
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
@@ -57,6 +58,9 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
 
     /** Minimum severity level. */
     val severityLevel: Property<String> = objects.property(String::class.java).convention("SUGGESTION")
+
+    /** Optional directory for the nullability overlay cache. */
+    val overlayCacheDir: DirectoryProperty = objects.directoryProperty()
 
     /**
      * Processor simple names to run exclusively (allow-list). Empty means all

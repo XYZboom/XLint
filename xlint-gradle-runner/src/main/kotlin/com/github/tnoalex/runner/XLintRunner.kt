@@ -62,7 +62,10 @@ object XLintRunner {
             val overlay = NullabilityOverlayClasspath.prepare(
                 classpath = rawClasspath,
                 facts = configuredFacts,
-                cache = NullabilityOverlayCache(NullabilityOverlayClasspath.defaultCacheDir()),
+                cache = NullabilityOverlayCache(
+                    config.overlayCacheDir?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+                        ?: NullabilityOverlayClasspath.defaultCacheDir()
+                ),
             )
             if (overlay.overlaidEntries > 0) {
                 println(
@@ -169,16 +172,19 @@ object XLintRunner {
     }
 
     private fun generateKotlinStubJar(compilerSpec: KotlinCompilerSpec, roots: List<Path>): Path? {
+        var output: Path? = null
         return try {
-            val output = Files.createTempFile("xlint-kotlin-stub-", ".jar").toAbsolutePath().normalize()
+            output = Files.createTempFile("xlint-kotlin-stub-", ".jar").toAbsolutePath().normalize()
             KotlinDeclarationSkeletonGenerator.generate(
                 compilerSpec = compilerSpec,
                 outputJar = output,
                 additionalSourceRoots = roots.drop(1),
             )
+            output.toFile().deleteOnExit()
             output
-        } catch (t: Throwable) {
-            System.err.println("XLint: unable to generate Kotlin stub bytecode for Java analysis: ${t.message}")
+        } catch (e: Exception) {
+            output?.let { runCatching { Files.deleteIfExists(it) } }
+            System.err.println("XLint: unable to generate Kotlin stub bytecode for Java analysis: ${e.message}")
             null
         }
     }
@@ -209,8 +215,8 @@ object XLintRunner {
                 facts += SnapshotFileAdapter(mapOf("file" to path.toString()))
                     .loadSnapshot()
                     .facts
-            } catch (t: Throwable) {
-                System.err.println("XLint: unable to read nullability snapshot $path: ${t.message}")
+            } catch (e: Exception) {
+                throw IllegalStateException("Unable to read nullability snapshot $path", e)
             }
         }
         return facts
