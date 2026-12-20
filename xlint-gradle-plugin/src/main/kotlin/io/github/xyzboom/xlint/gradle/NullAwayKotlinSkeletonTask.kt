@@ -33,7 +33,13 @@ abstract class NullAwayKotlinSkeletonTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceDirs: ConfigurableFileCollection
 
-    @get:Classpath
+    /**
+     * Resolved lazily at execution time. Android/Gradle classpaths contain
+     * generated outputs (R.jar, compiled classes) whose producing tasks are
+     * not dependencies of this declaration-only task; treating them as task
+     * inputs triggers Gradle implicit-dependency validation failures.
+     */
+    @get:Internal
     abstract val compileClasspath: ConfigurableFileCollection
 
     @get:Input
