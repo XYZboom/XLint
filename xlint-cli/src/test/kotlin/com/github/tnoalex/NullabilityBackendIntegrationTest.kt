@@ -1,10 +1,12 @@
 package com.github.tnoalex
 
+import com.github.tnoalex.issues.kotlin.withJava.KotlinInheritJavaNullabilityInconsistencyIssue
 import com.github.tnoalex.issues.kotlin.withJava.NullablePassedToPlatformParamIssue
 import com.github.tnoalex.issues.kotlin.withJava.PlatformArgumentPassedToNonNullKotlinParamIssue
 import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformExpressionUsageIssue
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnNullableTypeIssue
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
+import com.github.tnoalex.processor.kotlin.withJava.KotlinInheritJavaNullabilityInconsistencyProcessor
 import com.github.tnoalex.processor.kotlin.withJava.PlatformArgumentToNonNullKotlinParameterProcessor
 import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
 import io.github.xyzboom.xlint.XLintContext
@@ -211,6 +213,62 @@ class NullabilityBackendIntegrationTest {
             val processor = PlatformArgumentToNonNullKotlinParameterProcessor()
             runProcessorOnAllJavaFiles(env, this, processor)
             assertTrue(collectIssues<PlatformArgumentPassedToNonNullKotlinParamIssue>(this).isEmpty())
+        }
+    }
+
+    @Test
+    fun nonNullInheritedJavaFactsSuppressKotlinInheritIssues() {
+        val method = Subject.JavaMethod(
+            owner = "kotlinInheritNullability/JavaBase",
+            name = "platformParam",
+            descriptor = "(Ljava/lang/String;)V",
+        )
+        val returnMethod = Subject.JavaMethod(
+            owner = "kotlinInheritNullability/JavaBase",
+            name = "platformReturn",
+            descriptor = "()Ljava/lang/String;",
+        )
+        val backend = StubBackend(
+            mapOf(
+                (method to Element.Parameter(0)) to JavaNullability.NONNULL,
+                (method to Element.Return) to JavaNullability.UNKNOWN,
+                (returnMethod to Element.Return) to JavaNullability.NONNULL,
+            )
+        )
+
+        runWithCompilerEnv("resources@kotlinInheritNullability", backend) { env ->
+            val processor = KotlinInheritJavaNullabilityInconsistencyProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            assertTrue(collectIssues<KotlinInheritJavaNullabilityInconsistencyIssue>(this).isEmpty())
+        }
+    }
+
+    @Test
+    fun nullableInheritedJavaParameterReportsKotlinInheritIssue() {
+        val method = Subject.JavaMethod(
+            owner = "kotlinInheritNullability/JavaBase",
+            name = "platformParam",
+            descriptor = "(Ljava/lang/String;)V",
+        )
+        val returnMethod = Subject.JavaMethod(
+            owner = "kotlinInheritNullability/JavaBase",
+            name = "platformReturn",
+            descriptor = "()Ljava/lang/String;",
+        )
+        val backend = StubBackend(
+            mapOf(
+                (method to Element.Parameter(0)) to JavaNullability.NULLABLE,
+                (returnMethod to Element.Return) to JavaNullability.NONNULL,
+            )
+        )
+
+        runWithCompilerEnv("resources@kotlinInheritNullability", backend) { env ->
+            val processor = KotlinInheritJavaNullabilityInconsistencyProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            val issues = collectIssues<KotlinInheritJavaNullabilityInconsistencyIssue>(this)
+            assertEquals(1, issues.size)
+            assertEquals(0, issues.single().parameterIndex)
+            assertFalse(issues.single().returnTypeInconsistent)
         }
     }
 
