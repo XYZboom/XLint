@@ -102,6 +102,23 @@ class NullabilityBackendIntegrationTest {
     }
 
     @Test
+    fun nonNullReturnAnswerMatchesGenericMethodErasedBound() {
+        val method = Subject.JavaMethod(
+            owner = "genericMethodPlatformType/java/GenericHolder",
+            name = "value",
+            descriptor = "()Ljava/lang/CharSequence;",
+        )
+        val backend = StubBackend(mapOf((method to Element.Return) to JavaNullability.NONNULL))
+
+        runWithCompilerEnv("resources@genericMethodPlatformType", backend) { env ->
+            val processor = UncertainNullablePlatformTypeProcessor()
+            runProcessorOnAllKtFiles(env, this, processor)
+            val issues = collectIssues<UncertainNullablePlatformExpressionUsageIssue>(this)
+            assertTrue(issues.isEmpty())
+        }
+    }
+
+    @Test
     fun nonNullReturnAnswerSuppressesPlatformExpressionIssue() {
         val method = Subject.JavaMethod(
             owner = "unclearPlatformType/java/JavaLibSample0",
