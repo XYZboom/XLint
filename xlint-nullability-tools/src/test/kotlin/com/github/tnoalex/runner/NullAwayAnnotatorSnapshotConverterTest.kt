@@ -3,6 +3,7 @@ package com.github.tnoalex.runner
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -96,7 +97,7 @@ class NullAwayAnnotatorSnapshotConverterTest {
     }
 
     @Test
-    fun `uses nullaway nonnull default for analyzed classes only`() {
+    fun `does not invent nonnull facts for unannotated elements in analyzed classes`() {
         val sourceDir = tempDir.resolve("src/sample").toFile().apply { mkdirs() }
         val classesDir = tempDir.resolve("classes").toFile().apply { mkdirs() }
         val source = File(sourceDir, "Analyzed.java")
@@ -165,10 +166,10 @@ class NullAwayAnnotatorSnapshotConverterTest {
             }?.value
         }
 
-        assertEquals("nonNull", find("sample/Analyzed", "unannotatedField", "field"))
+        assertNull(find("sample/Analyzed", "unannotatedField", "field"))
         assertEquals("nullable", find("sample/Analyzed", "nullableField", "field"))
-        assertEquals("nonNull", find("sample/Analyzed", "unannotatedReturn", "return"))
-        assertEquals("nonNull", find("sample/Analyzed", "unannotatedReturn", "parameter", 0))
+        assertNull(find("sample/Analyzed", "unannotatedReturn", "return"))
+        assertNull(find("sample/Analyzed", "unannotatedReturn", "parameter", 0))
         assertEquals("nullable", find("sample/Analyzed", "unannotatedReturn", "parameter", 1))
 
         assertFalse("primitiveField" in result.facts.map { it.name })

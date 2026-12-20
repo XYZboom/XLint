@@ -312,9 +312,10 @@ three tasks for the full pipeline:
   compiled Java classes. **The original project sources and build files are never written to.**
 - `nullAwaySnapshot`: converts inferred nullability from those compiled Java classes into the XAP
   snapshot JSON file. It uses AnnotatorScanner's `class_records.tsv` to restrict results to
-  analyzed classes: `@Nullable` becomes `nullable`, `@NonNull` becomes `nonNull`, and unannotated
-  non-primitive elements become `nonNull` under NullAway's non-null-by-default convention.
-  Elements annotated with `@NullUnmarked` are left `UNKNOWN`.
+  analyzed classes: `@Nullable` becomes `nullable`, `@NonNull` becomes `nonNull`; unannotated
+  elements are omitted (`UNKNOWN` in XAP) because NullAway's non-null-by-default convention is an
+  analysis assumption, not inferred nullability. Elements annotated with `@NullUnmarked` are
+  likewise left `UNKNOWN`.
 - `nullAwayLibraryModels`: generates a separate XAP snapshot from NullAway's curated
   `DefaultLibraryModels` and JSpecify JDK models (`jspecify-jdk.astubx`). It is enabled by default
   via `nullAwayAnnotator.libraryModels` and is attached automatically to the `nullaway` backend;
