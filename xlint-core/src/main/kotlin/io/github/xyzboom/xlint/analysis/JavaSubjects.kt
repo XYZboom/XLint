@@ -7,6 +7,7 @@ import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiType
+import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiWildcardType
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
@@ -73,7 +74,7 @@ private fun PsiClass.jvmInternalName(): String? {
     return base + "$" + nested.asReversed().joinToString("$")
 }
 
-private fun PsiType.jvmDescriptor(): String = when (this) {
+private fun PsiType.jvmDescriptor(depth: Int = 0): String = when (this) {
     is PsiPrimitiveType -> when (name) {
         "void" -> "V"
         "boolean" -> "Z"
@@ -87,21 +88,28 @@ private fun PsiType.jvmDescriptor(): String = when (this) {
         else -> "Ljava/lang/Object;"
     }
 
-    is PsiArrayType -> "[" + componentType.jvmDescriptor()
+    is PsiArrayType -> "[" + componentType.jvmDescriptor(depth)
 
     is PsiClassType -> {
-        val internalName = resolve()?.jvmInternalName()
-        if (internalName != null) {
-            "L$internalName;"
+        val resolved = resolve()
+        if (resolved is PsiTypeParameter && depth < 8) {
+            resolved.extendsList.referencedTypes.firstOrNull()
+                ?.jvmDescriptor(depth + 1)
+                ?: "Ljava/lang/Object;"
         } else {
-            val raw = rawType().canonicalText
-            // Unresolved single-letter type variables (e.g. generic method's
-            // `T`) erase to Object; unresolved ordinary class names keep their
-            // original descriptor form.
-            if (raw.length == 1 && raw[0].isUpperCase()) {
-                "Ljava/lang/Object;"
+            val internalName = resolved?.jvmInternalName()
+            if (internalName != null) {
+                "L$internalName;"
             } else {
-                "L${raw.replace('.', '/')};"
+                val raw = rawType().canonicalText
+                // Unresolved single-letter type variables (e.g. generic method's
+                // `T`) erase to Object; unresolved ordinary class names keep their
+                // original descriptor form.
+                if (raw.length == 1 && raw[0].isUpperCase()) {
+                    "Ljava/lang/Object;"
+                } else {
+                    "L${raw.replace('.', '/')};"
+                }
             }
         }
     }
