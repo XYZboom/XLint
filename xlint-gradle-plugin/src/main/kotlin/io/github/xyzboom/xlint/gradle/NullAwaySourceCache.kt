@@ -252,6 +252,7 @@ internal object NullAwaySourceCacheFingerprints {
 internal object NullAwaySnapshotConverterFingerprint {
     private val CONVERTER_CLASS_PREFIXES = listOf(
         "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter",
+        "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverterKt",
         "io/github/xyzboom/xlint/analysis/AnalysisProtocolKt",
         "io/github/xyzboom/xlint/analysis/NullabilitySnapshotJson",
         "io/github/xyzboom/xlint/analysis/NullabilitySnapshot",
@@ -263,14 +264,6 @@ internal object NullAwaySnapshotConverterFingerprint {
     )
 
     fun compute(toolClasspath: Collection<java.io.File>): String {
-        val cacheKey = toolClasspath.joinToString("\u0000") { file ->
-            val metadata = if (file.isFile) "${file.length()}:${file.lastModified()}" else "dir"
-            "${file.absolutePath}:$metadata"
-        }
-        return computedCache.computeIfAbsent(cacheKey) { computeUncached(toolClasspath) }
-    }
-
-    private fun computeUncached(toolClasspath: Collection<java.io.File>): String {
         val entries = TreeMap<String, ByteArray>()
         for (file in toolClasspath) {
             if (file.isFile && file.name.endsWith(".jar")) {
@@ -306,8 +299,6 @@ internal object NullAwaySnapshotConverterFingerprint {
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
-
-    private val computedCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private fun isConverterClass(entryName: String): Boolean {
         if (!entryName.endsWith(".class")) return false

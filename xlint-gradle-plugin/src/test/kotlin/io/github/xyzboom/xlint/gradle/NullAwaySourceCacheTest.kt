@@ -160,8 +160,11 @@ class NullAwaySourceCacheTest {
     }
 
     @Test
-    fun `fingerprint canonical string has six fields`() {
-        assertEquals(6, fingerprint.split("\u0000").size)
+    fun `fingerprint canonical string has six ordered fields`() {
+        assertEquals(
+            "0.1\u0000nullaway\u0000annotator\u0000errorprone\u000017\u0000cfg",
+            fingerprint,
+        )
     }
 
     @Test
@@ -199,6 +202,12 @@ class NullAwaySourceCacheTest {
         assertNotEquals(
             dirFingerprint,
             NullAwaySnapshotConverterFingerprint.compute(listOf(secondJar.toFile())),
+        )
+
+        Files.writeString(converterFile, "converter-v2")
+        assertNotEquals(
+            dirFingerprint,
+            NullAwaySnapshotConverterFingerprint.compute(listOf(tempDir.resolve("classes").toFile())),
         )
     }
 
@@ -281,6 +290,24 @@ class NullAwaySourceCacheTest {
             toolClasspath = listOf(toolJar.toFile()),
         )
         assertNotEquals(first, second)
+    }
+
+    @Test
+    fun `project fingerprint skips converter digest when cache is disabled`() {
+        val projectDir = Files.createDirectories(tempDir.resolve("project-cache-disabled"))
+        val project = org.gradle.testfixtures.ProjectBuilder.builder()
+            .withProjectDir(projectDir.toFile())
+            .build()
+        val extension = project.objects.newInstance(XLintNullAwayAnnotatorExtension::class.java)
+        extension.buildCommand.set("./gradlew compileJava")
+        extension.useCache.set(false)
+        val fingerprint = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = emptyList(),
+            toolClasspath = emptyList(),
+        )
+        assertEquals(6, fingerprint.split("\u0000").size)
     }
 
     private fun jar(path: Path, entries: Map<String, String>) {

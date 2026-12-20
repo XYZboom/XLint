@@ -115,7 +115,11 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             return
         }
         val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
-        val converterFingerprint = NullAwaySnapshotConverterFingerprint.compute(toolClasspath.files)
+        val converterFingerprint = if (useCache.get()) {
+            NullAwaySnapshotConverterFingerprint.compute(toolClasspath.files)
+        } else {
+            "cache-disabled"
+        }
         val jarFile = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
         val classpaths = if (dependencyClasspaths.isPresent) dependencyClasspaths.get() else emptyMap()
         for ((coordinate, sourceJar) in entries) {
