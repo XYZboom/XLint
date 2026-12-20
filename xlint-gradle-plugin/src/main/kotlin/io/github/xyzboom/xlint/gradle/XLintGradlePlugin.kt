@@ -169,6 +169,18 @@ class XLintGradlePlugin : Plugin<Project> {
             normalized.toString()
         }
 
+        val enabledProcessors = extension.enabledProcessors.get()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val disabledProcessors = extension.disabledProcessors.get()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (enabledProcessors.isNotEmpty() && disabledProcessors.isNotEmpty()) {
+            throw GradleException(
+                "xlint.enabledProcessors and xlint.disabledProcessors are mutually exclusive"
+            )
+        }
+
         val config = XLintGradleRunConfig(
             sourcePaths = sourceDirs.map { it.absolutePath },
             sourcePathPrefix = sourceRoot.absolutePath,
@@ -188,6 +200,8 @@ class XLintGradlePlugin : Plugin<Project> {
             consoleReport = extension.report.console.get(),
             severityLevel = extension.severityLevel.get(),
             confidenceLevel = extension.confidenceLevel.get(),
+            enabledProcessors = enabledProcessors,
+            disabledProcessors = disabledProcessors,
             extendRulePath = null,
             nullability = buildNullabilityConfig(extension, analyzerSupports),
         )

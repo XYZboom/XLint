@@ -779,6 +779,75 @@ class XLintGradlePluginFunctionalTest {
         )
     }
 
+    @Test
+    fun xlintCheckHonorsDisabledAndEnabledProcessors() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-processor-selection-sample"
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        fun writeBuildConfiguration(selectionBlock: String) {
+            File(projectDir, "build.gradle.kts").writeText(
+                """
+                plugins {
+                    id("java")
+                    id("io.github.xyzboom.xlint")
+                }
+
+                repositories {
+                    maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+                }
+
+                xlint {
+                    confidenceLevel.set("EXTREMELY_LOW")
+                    nullabilityBackend.set("default")
+                    nullAwayAnnotator.enabled.set(false)
+                    $selectionBlock
+                }
+                """.trimIndent()
+            )
+        }
+        File(projectDir, "src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package sample
+
+                import java.io.File
+
+                fun ok(): Int {
+                    return 1
+                }
+                """.trimIndent()
+            )
+        }
+
+        writeBuildConfiguration("""disabledProcessors.set(listOf("UnUsedImportProcessor"))""")
+        val disabledResult = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--rerun-tasks", "--stacktrace")
+            .build()
+        assertEquals(TaskOutcome.SUCCESS, disabledResult.task(":xlintCheck")?.outcome)
+        assertTrue(
+            !disabledResult.output.contains("Unused Import"),
+            "disabled processor must not emit issues; output:\n${disabledResult.output}",
+        )
+
+        writeBuildConfiguration("""enabledProcessors.set(listOf("UnUsedImportProcessor"))""")
+        val enabledResult = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--rerun-tasks", "--stacktrace")
+            .build()
+        assertEquals(TaskOutcome.SUCCESS, enabledResult.task(":xlintCheck")?.outcome)
+        assertTrue(
+            enabledResult.output.contains("Unused Import"),
+            "allow-listed processor should run; output:\n${enabledResult.output}",
+        )
+    }
+
     private fun publishRunnerRepo(projectDir: File): File {
         val runnerShadowJar = System.getProperty("xlint.runner.shadowJar")
             ?: error("xlint.runner.shadowJar system property is missing")

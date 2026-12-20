@@ -91,6 +91,15 @@ object XLintRunner {
             resultOutPrefix = config.resultOutPrefix,
             resultFormat = parseEnum<FormatterTypeEnum>(config.resultFormats.firstOrNull() ?: "JSON"),
         )
+        val enabledProcessors = config.enabledProcessors
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val disabledProcessors = config.disabledProcessors
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        require(enabledProcessors.isEmpty() || disabledProcessors.isEmpty()) {
+            "enabledProcessors and disabledProcessors are mutually exclusive"
+        }
         val analyzerSpec = AnalyzerSpec(
             majorLang = config.majorLang,
             withLang = config.withLang,
@@ -100,7 +109,10 @@ object XLintRunner {
             kotlinCompilerSpec = compilerSpec,
             formatterSpec = formatterSpec,
             launchEnvironment = com.github.tnoalex.foundation.LaunchEnvironment.CLI,
-            debugSpec = DebugSpec(),
+            debugSpec = DebugSpec(
+                disableAnyElse = enabledProcessors,
+                enableAnyElse = disabledProcessors,
+            ),
             includeFiles = config.includeFiles,
         )
 
