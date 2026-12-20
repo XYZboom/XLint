@@ -58,6 +58,21 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     /** Minimum severity level. */
     val severityLevel: Property<String> = objects.property(String::class.java).convention("SUGGESTION")
 
+    /**
+     * Processor simple names to run exclusively (allow-list). Empty means all
+     * processors are enabled. For example: `listOf("UnUsedImportProcessor")`.
+     * Mutually exclusive with [disabledProcessors].
+     */
+    val enabledProcessors: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
+
+    /**
+     * Processor simple names to skip (deny-list). Empty means no processor is
+     * skipped. Mutually exclusive with [enabledProcessors].
+     */
+    val disabledProcessors: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
+
     /** Optional JDK home passed to XLint as `-jh/--jdk-home`. */
     val jdkHome: Property<String> = objects.property(String::class.java)
 

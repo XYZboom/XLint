@@ -26,6 +26,8 @@ data class XLintRunConfig(
     val consoleReport: Boolean = true,
     val severityLevel: String = "SUGGESTION",
     val confidenceLevel: String = "LOW",
+    val enabledProcessors: List<String> = emptyList(),
+    val disabledProcessors: List<String> = emptyList(),
     val extendRulePath: String? = null,
     val nullability: XLintNullabilityConfig = XLintNullabilityConfig(),
 )

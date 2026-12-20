@@ -1,6 +1,7 @@
 package io.github.xyzboom.xlint
 
 import com.github.tnoalex.specs.AnalyzerSpec
+import com.github.tnoalex.specs.DebugSpec
 import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
 import io.github.xyzboom.xlint.analysis.NullabilityBackend
 import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
@@ -43,11 +44,7 @@ class XLintApplication private constructor(
             val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
             result = context
             val providers = ServiceLoader.load(IProcessorProvider::class.java)
-            processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
-                providers.flatMap { it.getProcessorFromNames(analyzerSpec.debugSpec.disableAnyElse) }
-            } else {
-                providers.flatMap { it.getAllProcessors() }
-            }
+            processors = selectProcessors(providers, analyzerSpec.debugSpec)
 
             // Load config once and inject into each processor
             val config = loadConfig(analyzerSpec.extendRulePath)
@@ -103,11 +100,7 @@ class XLintApplication private constructor(
                 val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
                 result = context
                 val providers = ServiceLoader.load(IProcessorProvider::class.java)
-                processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
-                    providers.flatMap { it.getProcessorFromNames(analyzerSpec.debugSpec.disableAnyElse) }
-                } else {
-                    providers.flatMap { it.getAllProcessors() }
-                }
+                processors = selectProcessors(providers, analyzerSpec.debugSpec)
                 val config = loadConfig(analyzerSpec.extendRulePath)
                 for (processor in processors) processor.configure(config)
                 with(context) {
@@ -118,6 +111,23 @@ class XLintApplication private constructor(
         }
         return result!!
     }
+}
+
+internal fun selectProcessors(
+    providers: Iterable<IProcessorProvider>,
+    debugSpec: DebugSpec,
+): List<IProcessor> {
+    val providerList = providers.toList()
+    val allowList = debugSpec.disableAnyElse
+    if (allowList.isNotEmpty()) {
+        return providerList.flatMap { it.getProcessorFromNames(allowList) }
+    }
+    val denyList = debugSpec.enableAnyElse.toSet()
+    if (denyList.isEmpty()) {
+        return providerList.flatMap { it.getAllProcessors() }
+    }
+    return providerList.flatMap { it.getAllProcessors() }
+        .filterNot { it::class.java.simpleName in denyList }
 }
 
 internal fun resolveIncludedFilePaths(includeFiles: List<String>, sourceRoot: Path?): Set<Path> {
