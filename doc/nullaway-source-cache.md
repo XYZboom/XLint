@@ -80,7 +80,7 @@ Source identity alone is insufficient. Stored metadata includes a canonical fing
 - NullAway, NullAwayAnnotator and Error Prone versions;
 - JDK version;
 - analysis configuration (annotation names, initializer, language level, build command);
-- snapshot converter implementation digest and annotator classpath digest.
+- snapshot converter implementation digest and annotator classpath content digest.
 
 The local project source fingerprint deliberately does not include XLint's whole tool JAR or
 XLint analysis classes. Those are snapshot consumers; rebuilding XLint with unchanged analysis
@@ -101,9 +101,10 @@ Known fingerprint limitations for maintainers:
 - local project `nullAwayVersion` and `errorProneVersion` are placeholders
   (`target-build-configured`) because the real versions are supplied by the target build
   configuration covered by the source commit and `buildCommand`;
-- the converter digest intentionally covers only converter/protocol semantics, not
-  serialization or runtime support libraries (for example Gson/ASM): cache validity is about
-  functional nullability facts, not byte-identical JSON serialization;
+- the converter digest intentionally covers converter/protocol semantics, not runtime/serialization
+  support libraries: Gson only affects JSON serialization bytes; ASM participates in class-file
+  annotation decoding but is excluded under the functional-nullability-facts criterion as an
+  explicitly accepted residual assumption;
 - the shared `SourceAnalysisFingerprint` in `xlint-nullability-model` remains a separate
   seven-field schema; the Gradle plugin's six-field `NullAwaySourceCacheFingerprint` format is
   what this document describes.
