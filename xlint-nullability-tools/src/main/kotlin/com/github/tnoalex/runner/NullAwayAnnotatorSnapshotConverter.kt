@@ -22,17 +22,20 @@ import java.io.File
  * Converts NullAwayAnnotator results into the XAP snapshot JSON consumed by
  * the Gradle-only `nullaway` backend.
  *
- * NullAway uses a non-null-by-default convention. For every class recorded as
- * analyzed by AnnotatorScanner (`class_records.tsv`), this converter emits:
+ * For every class recorded as analyzed by AnnotatorScanner
+ * (`class_records.tsv`), this converter emits:
  *
  * - `nullable` for explicit/injected `@Nullable` annotations;
- * - `nonNull` for explicit `@NonNull` annotations and for unannotated
- *   non-primitive elements (NullAway's default convention);
- * - no fact for elements annotated with `@NullUnmarked` or
- *   `@SuppressWarnings("NullAway")`, because Annotator could not prove them.
+ * - `nonNull` for explicit/injected `@NonNull` annotations;
+ * - no fact for unannotated elements, `@NullUnmarked`, or
+ *   `@SuppressWarnings("NullAway")`.
  *
- * Without scanner metadata, only explicit annotations are converted; this is
- * kept for standalone use and backwards-compatible tests.
+ * NullAway's non-null-by-default convention is an analysis assumption for
+ * checking Java code, not a proof that an unannotated declaration is
+ * non-null. Exporting that assumption as a `nonNull` fact would turn platform
+ * declarations into non-null ones in Kotlin/KAA and suppress platform-smell
+ * rules. Unannotated elements therefore stay omitted (`unknown` in XAP), which
+ * preserves the existing platform-type behavior.
  */
 object NullAwayAnnotatorSnapshotConverter {
     @JvmStatic
@@ -220,7 +223,7 @@ object NullAwayAnnotatorSnapshotConverter {
                         override fun visitEnd() {
                             if (metadataMode && (fieldNullUnmarked || fieldSuppressed)) return
                             if (isPrimitiveOrVoid(fieldDescriptor)) return
-                            val resolved = if (metadataMode) fieldValue ?: "nonNull" else fieldValue ?: return
+                            val resolved = fieldValue ?: return
                             record(
                                 facts,
                                 Fact(
@@ -317,7 +320,7 @@ object NullAwayAnnotatorSnapshotConverter {
                         override fun visitEnd() {
                             if (metadataMode && (methodNullUnmarked || methodSuppressed)) return
                             if (!methodIsConstructor && !isPrimitiveOrVoid(methodReturnType.descriptor)) {
-                                val resolved = if (metadataMode) returnValue ?: "nonNull" else returnValue
+                                val resolved = returnValue
                                 if (resolved != null) {
                                     record(
                                         facts,
@@ -336,8 +339,7 @@ object NullAwayAnnotatorSnapshotConverter {
                             for (index in methodArgTypes.indices) {
                                 if (isPrimitiveOrVoid(methodArgTypes[index].descriptor)) continue
                                 if (metadataMode && index in paramNullUnmarked) continue
-                                val resolved =
-                                    if (metadataMode) paramValues[index] ?: "nonNull" else paramValues[index]
+                                val resolved = paramValues[index]
                                 if (resolved != null) {
                                     record(
                                         facts,
