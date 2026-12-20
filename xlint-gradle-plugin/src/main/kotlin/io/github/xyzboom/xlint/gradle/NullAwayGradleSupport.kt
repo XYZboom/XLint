@@ -196,6 +196,19 @@ internal class NullAwayGradleSupport(
                 task.description =
                     "Converts NullAway JDK/library models into an XAP nullability snapshot"
                 task.toolClasspath.from(xlintToolClasspath)
+                // DefaultLibraryModels contains Android/AndroidX/Support-library
+                // entries; the converter resolves their JVM descriptors from
+                // class bytes. Keep the project/SDK lookup classpath separate
+                // from the converter tool classpath to avoid shadowing.
+                val libraryLookupAarDir = project.layout.buildDirectory
+                    .dir("nullaway-annotator/aar-classes")
+                    .get().asFile
+                task.lookupClasspath.from(project.provider {
+                    AndroidSourceSetSupport.resolveLibraryLookupClasspath(
+                        project,
+                        libraryLookupAarDir,
+                    )
+                })
                 task.outputFile.set(annotatorExtension.libraryModelsSnapshotFile)
                 task.javaVersion.set(project.providers.systemProperty("java.version"))
                 task.onlyIf { annotatorExtension.libraryModels.get() }

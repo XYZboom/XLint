@@ -6,10 +6,15 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.net.URLClassLoader
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 
 class NullAwayLibraryModelsConverterTest {
     @TempDir
@@ -306,6 +311,92 @@ class NullAwayLibraryModelsConverterTest {
             result.facts.any { it.owner == "java/util/Objects" && it.name == "toString" },
             "behavioral contracts must not be converted into static facts",
         )
+    }
+
+    @Test
+    fun `retains Android DefaultLibraryModels when Android classes are on classpath`() {
+        val jar = File(tempDir.toFile(), "android-stub.jar")
+        JarOutputStream(jar.outputStream()).use { out ->
+            writeStubClass(
+                out,
+                "android/app/Activity",
+                methodName = "findViewById",
+                descriptor = "(I)Landroid/view/View;",
+            )
+            writeStubClass(out, "android/view/View")
+        }
+
+        val loader = URLClassLoader(arrayOf(jar.toURI().toURL()), javaClass.classLoader)
+        loader.use {
+            val result = NullAwayLibraryModelsConverter.convertDefaultLibraryModels(it)
+            assertEquals(
+                "nonNull",
+                find(
+                    result.facts,
+                    "android/app/Activity",
+                    "findViewById",
+                    "(I)Landroid/view/View;",
+                    "return",
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `main uses lookup classpath for Android DefaultLibraryModels`() {
+        val jar = File(tempDir.toFile(), "android-lookup.jar")
+        JarOutputStream(jar.outputStream()).use { out ->
+            writeStubClass(
+                out,
+                "android/app/Activity",
+                methodName = "findViewById",
+                descriptor = "(I)Landroid/view/View;",
+            )
+            writeStubClass(out, "android/view/View")
+        }
+        val output = File(tempDir.toFile(), "lookup-snapshot.json")
+        NullAwayLibraryModelsConverter.main(
+            arrayOf(
+                output.absolutePath,
+                "--lookup-classpath",
+                jar.absolutePath,
+                "--skip-jspecify-jdk",
+            )
+        )
+        val json = output.readText()
+        assertTrue(json.contains("android/app/Activity"))
+        assertTrue(json.contains("findViewById"))
+        assertTrue(json.contains("\"nonNull\""))
+    }
+
+    private fun writeStubClass(
+        out: JarOutputStream,
+        internalName: String,
+        methodName: String? = null,
+        descriptor: String? = null,
+    ) {
+        val writer = ClassWriter(0)
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null)
+        if (methodName != null && descriptor != null) {
+            val method = writer.visitMethod(Opcodes.ACC_PUBLIC, methodName, descriptor, null, null)
+            method.visitCode()
+            val returnDescriptor = descriptor.substringAfter(')')
+            if (returnDescriptor == "V") {
+                method.visitInsn(Opcodes.RETURN)
+            } else if (returnDescriptor.startsWith("L") || returnDescriptor.startsWith("[")) {
+                method.visitInsn(Opcodes.ACONST_NULL)
+                method.visitInsn(Opcodes.ARETURN)
+            } else {
+                method.visitInsn(Opcodes.ICONST_0)
+                method.visitInsn(Opcodes.IRETURN)
+            }
+            method.visitMaxs(1, 2)
+            method.visitEnd()
+        }
+        writer.visitEnd()
+        out.putNextEntry(JarEntry("$internalName.class"))
+        out.write(writer.toByteArray())
+        out.closeEntry()
     }
 
     @Test

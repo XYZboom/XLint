@@ -13,6 +13,7 @@ import org.objectweb.asm.signature.SignatureVisitor
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
+import java.net.URLClassLoader
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -49,6 +50,7 @@ object NullAwayLibraryModelsConverter {
         var includeJSpecifyJdk = true
         var includeDefaultLibraryModels = true
         var jdkAstubxFile: File? = null
+        var lookupClasspath: List<File> = emptyList()
         var index = 1
         while (index < args.size) {
             when (args[index]) {
@@ -59,6 +61,18 @@ object NullAwayLibraryModelsConverter {
                         kotlin.system.exitProcess(2)
                     }
                     jdkAstubxFile = File(args[index])
+                }
+                "--lookup-classpath" -> {
+                    index++
+                    if (index >= args.size) {
+                        System.err.println("--lookup-classpath requires a path")
+                        kotlin.system.exitProcess(2)
+                    }
+                    lookupClasspath = args[index]
+                        .split(File.pathSeparatorChar)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .map(::File)
                 }
                 "--skip-jspecify-jdk" -> includeJSpecifyJdk = false
                 "--skip-default-library-models" -> includeDefaultLibraryModels = false
@@ -77,18 +91,31 @@ object NullAwayLibraryModelsConverter {
             System.err.println("--jspecify-jdk-astubx file does not exist: ${jdkAstubxFile.absolutePath}")
             kotlin.system.exitProcess(2)
         }
-        val result = convert(
-            includeJSpecifyJdk = includeJSpecifyJdk,
-            includeDefaultLibraryModels = includeDefaultLibraryModels,
-            jdkAstubx = jdkAstubxFile?.inputStream(),
-        )
-        output.parentFile?.mkdirs()
-        writeAtomically(output, NullabilitySnapshotJson.encodeToString(result.toSnapshot()))
-        println(
-            "XLint NullAway library snapshot: ${result.facts.size} facts " +
-                "(JSpecify JDK=${result.jspecifyJdkFacts}, DefaultLibraryModels=${result.defaultLibraryModelsFacts}) " +
-                "-> ${output.absolutePath}"
-        )
+        val lookupLoader = if (lookupClasspath.isEmpty()) {
+            null
+        } else {
+            URLClassLoader(
+                lookupClasspath.map { it.toURI().toURL() }.toTypedArray(),
+                ClassLoader.getPlatformClassLoader(),
+            )
+        }
+        try {
+            val result = convert(
+                includeJSpecifyJdk = includeJSpecifyJdk,
+                includeDefaultLibraryModels = includeDefaultLibraryModels,
+                jdkAstubx = jdkAstubxFile?.inputStream(),
+                classLoader = lookupLoader ?: preferredClassLoader(),
+            )
+            output.parentFile?.mkdirs()
+            writeAtomically(output, NullabilitySnapshotJson.encodeToString(result.toSnapshot()))
+            println(
+                "XLint NullAway library snapshot: ${result.facts.size} facts " +
+                    "(JSpecify JDK=${result.jspecifyJdkFacts}, DefaultLibraryModels=${result.defaultLibraryModelsFacts}) " +
+                    "-> ${output.absolutePath}"
+            )
+        } finally {
+            lookupLoader?.close()
+        }
     }
 
     private fun writeAtomically(output: File, content: String) {
@@ -109,8 +136,8 @@ object NullAwayLibraryModelsConverter {
     private fun usageAndExit(): Nothing {
         System.err.println(
             "usage: NullAwayLibraryModelsConverter <output.json> " +
-                "[--jspecify-jdk-astubx <file>] [--skip-jspecify-jdk] " +
-                "[--skip-default-library-models]"
+                "[--jspecify-jdk-astubx <file>] [--lookup-classpath <path>] " +
+                "[--skip-jspecify-jdk] [--skip-default-library-models]"
         )
         kotlin.system.exitProcess(2)
     }

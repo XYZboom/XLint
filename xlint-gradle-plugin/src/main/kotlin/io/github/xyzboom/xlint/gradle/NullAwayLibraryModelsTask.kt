@@ -9,6 +9,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -19,6 +20,14 @@ import javax.inject.Inject
 abstract class NullAwayLibraryModelsTask : DefaultTask() {
     @get:Classpath
     abstract val toolClasspath: ConfigurableFileCollection
+
+    /**
+     * Additional classpath used only to resolve library-model owner classes
+     * (Android SDK, AndroidX/Support AARs). Kept separate from [toolClasspath]
+     * so project dependencies cannot shadow the converter's own tool classpath.
+     */
+    @get:Classpath
+    abstract val lookupClasspath: ConfigurableFileCollection
 
     @get:Input
     abstract val javaVersion: Property<String>
@@ -37,6 +46,10 @@ abstract class NullAwayLibraryModelsTask : DefaultTask() {
             spec.setClasspath(toolClasspath)
             spec.mainClass.set(NullAwayGradleSupport.LIBRARY_MODELS_CONVERTER_MAIN_CLASS)
             spec.args(output.absolutePath)
+            val lookupFiles = lookupClasspath.files.filter { it.isFile }.sortedBy { it.absolutePath }
+            if (lookupFiles.isNotEmpty()) {
+                spec.args("--lookup-classpath", lookupFiles.joinToString(File.pathSeparator) { it.absolutePath })
+            }
             // DefaultLibraryModels reads its static tables lazily, and NullAway
             // touches javac classes while classifying model signatures.
             spec.jvmArgs("--add-exports", "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED")
