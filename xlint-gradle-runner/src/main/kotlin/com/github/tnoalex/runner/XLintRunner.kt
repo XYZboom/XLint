@@ -18,6 +18,7 @@ import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
 import io.github.xyzboom.xlint.analysis.NullabilityBackendSpec
 import io.github.xyzboom.xlint.analysis.NullabilityFact
 import io.github.xyzboom.xlint.analysis.SnapshotFileAdapter
+import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -103,7 +104,16 @@ object XLintRunner {
             includeFiles = config.includeFiles,
         )
 
-        val compiler = StandaloneCompilerEnvironmentContext(compilerSpec, roots.drop(1))
+        val javaKotlinStubJar = if (hasSourceWithExtension(roots, ".kt") && hasSourceWithExtension(roots, ".java")) {
+            generateKotlinStubJar(compilerSpec, roots)
+        } else {
+            null
+        }
+        val compiler = StandaloneCompilerEnvironmentContext(
+            compilerSpec,
+            roots.drop(1),
+            javaKotlinStubJar,
+        )
         val backendConfig = config.nullability.toBackendConfig()
         // NullAwayAnnotator is build-driven; expose its backend only in the Gradle runner.
         val backend = NullabilityBackendRegistry.default()
@@ -134,6 +144,31 @@ object XLintRunner {
             scoped[scope] = NullabilityBackendSpec(spec.id, spec.options)
         }
         return NullabilityBackendConfig(defaultSpec, scoped)
+    }
+
+    private fun hasSourceWithExtension(roots: List<Path>, extension: String): Boolean {
+        return roots.any { root ->
+            if (!Files.exists(root)) return@any false
+            if (Files.isRegularFile(root)) return@any root.fileName.toString().endsWith(extension)
+            Files.walk(root).use { paths ->
+                paths.anyMatch { Files.isRegularFile(it) && it.fileName.toString().endsWith(extension) }
+            }
+        }
+    }
+
+    private fun generateKotlinStubJar(compilerSpec: KotlinCompilerSpec, roots: List<Path>): Path? {
+        return try {
+            val output = Files.createTempFile("xlint-kotlin-stub-", ".jar").toAbsolutePath().normalize()
+            KotlinDeclarationSkeletonGenerator.generate(
+                compilerSpec = compilerSpec,
+                outputJar = output,
+                additionalSourceRoots = roots.drop(1),
+            )
+            output
+        } catch (t: Throwable) {
+            System.err.println("XLint: unable to generate Kotlin stub bytecode for Java analysis: ${t.message}")
+            null
+        }
     }
 
     private fun loadConfiguredFacts(config: XLintRunConfig): List<NullabilityFact> {
