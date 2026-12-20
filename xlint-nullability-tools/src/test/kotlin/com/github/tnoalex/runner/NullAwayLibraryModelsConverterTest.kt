@@ -369,6 +369,175 @@ class NullAwayLibraryModelsConverterTest {
         assertTrue(json.contains("\"nonNull\""))
     }
 
+    @Test
+    fun `main harvests Android SDK declaration annotations`() {
+        val androidJar = File(tempDir.toFile(), "android.jar")
+        JarOutputStream(androidJar.outputStream()).use { out ->
+            writeAnnotatedAndroidStub(out)
+        }
+        val output = File(tempDir.toFile(), "android-snapshot.json")
+        NullAwayLibraryModelsConverter.main(
+            arrayOf(
+                output.absolutePath,
+                "--lookup-classpath",
+                androidJar.absolutePath,
+                "--skip-jspecify-jdk",
+                "--skip-default-library-models",
+                "--skip-curated-models",
+            )
+        )
+        val root = JsonParser.parseString(output.readText()).asJsonObject
+        val facts = root.getAsJsonArray("facts").map { it.asJsonObject }
+        fun value(owner: String, name: String, descriptor: String, element: String, parameter: Int? = null): String? {
+            return facts.firstOrNull { fact ->
+                val subject = fact.getAsJsonObject("subject")
+                val elem = fact.getAsJsonObject("element")
+                subject.get("owner").asString == owner &&
+                    subject.get("name").asString == name &&
+                    subject.get("descriptor").asString == descriptor &&
+                    elem.get("kind").asString == element &&
+                    (parameter == null || elem.get("index").asInt == parameter)
+            }?.get("value")?.asString
+        }
+
+        assertEquals(
+            "nullable",
+            value(
+                "android/content/TestContext",
+                "get",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                "return",
+            ),
+        )
+        assertEquals(
+            "nonNull",
+            value(
+                "android/content/TestContext",
+                "get",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                "parameter",
+                0,
+            ),
+        )
+        assertEquals(
+            "nonNull",
+            value(
+                "android/content/TestContext",
+                "require",
+                "(Ljava/lang/String;)V",
+                "parameter",
+                0,
+            ),
+        )
+        assertEquals(
+            "nullable",
+            value(
+                "android/content/TestContext",
+                "nullableName",
+                "Ljava/lang/String;",
+                "field",
+            ),
+        )
+        assertEquals(
+            null,
+            value(
+                "android/content/TestContext",
+                "count",
+                "()I",
+                "return",
+            ),
+        )
+    }
+
+    @Test
+    fun `curated models cover unannotated hot APIs`() {
+        val result = NullAwayLibraryModelsConverter.convert(
+            includeJSpecifyJdk = false,
+            includeDefaultLibraryModels = false,
+        )
+        assertEquals(
+            "nonNull",
+            find(result.facts, "java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "return"),
+        )
+        assertEquals(
+            "nonNull",
+            find(
+                result.facts,
+                "android/content/ContextWrapper",
+                "getBaseContext",
+                "()Landroid/content/Context;",
+                "return",
+            ),
+        )
+        assertEquals(
+            "nonNull",
+            find(
+                result.facts,
+                "android/os/Environment",
+                "getExternalStoragePublicDirectory",
+                "(Ljava/lang/String;)Ljava/io/File;",
+                "return",
+            ),
+        )
+        assertEquals(
+            "nullable",
+            find(
+                result.facts,
+                "android/graphics/BitmapFactory",
+                "decodeResource",
+                "(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;",
+                "return",
+            ),
+        )
+    }
+
+    private fun writeAnnotatedAndroidStub(out: JarOutputStream) {
+        val writer = ClassWriter(0)
+        writer.visit(
+            Opcodes.V1_8,
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+            "android/content/TestContext",
+            null,
+            "java/lang/Object",
+            null,
+        )
+        val field = writer.visitField(Opcodes.ACC_PUBLIC, "nullableName", "Ljava/lang/String;", null, null)
+        field.visitAnnotation("Landroid/annotation/Nullable;", false).visitEnd()
+        field.visitEnd()
+        val get = writer.visitMethod(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+            "get",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            null,
+            null,
+        )
+        get.visitAnnotation("Landroid/annotation/Nullable;", false).visitEnd()
+        get.visitParameterAnnotation(0, "Landroidx/annotation/RecentlyNonNull;", false).visitEnd()
+        get.visitEnd()
+        val require = writer.visitMethod(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+            "require",
+            "(Ljava/lang/String;)V",
+            null,
+            null,
+        )
+        require.visitParameterAnnotation(0, "Landroid/annotation/NonNull;", false).visitEnd()
+        require.visitEnd()
+        val count = writer.visitMethod(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+            "count",
+            "()I",
+            null,
+            null,
+        )
+        count.visitAnnotation("Landroid/annotation/Nullable;", false).visitEnd()
+        count.visitEnd()
+        writer.visitEnd()
+        out.putNextEntry(JarEntry("android/content/TestContext.class"))
+        out.write(writer.toByteArray())
+        out.closeEntry()
+    }
+
     private fun writeStubClass(
         out: JarOutputStream,
         internalName: String,
@@ -417,6 +586,7 @@ class NullAwayLibraryModelsConverterTest {
                 "--jspecify-jdk-astubx",
                 astubxFile.absolutePath,
                 "--skip-default-library-models",
+                "--skip-curated-models",
             )
         )
         val root = JsonParser.parseString(output.readText()).asJsonObject

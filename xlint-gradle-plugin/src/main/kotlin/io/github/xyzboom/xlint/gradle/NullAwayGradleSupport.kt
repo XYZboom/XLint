@@ -3,6 +3,7 @@ package io.github.xyzboom.xlint.gradle
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.artifacts.Configuration
+import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.TaskProvider
 import java.io.File
@@ -230,6 +231,16 @@ internal class NullAwayGradleSupport(
         ) {
             dependencySourceTask?.let { dependencyTask -> task.configure { it.dependsOn(dependencyTask) } }
         }
+        // Upstream sibling-module Java snapshots are merged into this
+        // project's nullability backend (the `libraryFiles` option). Wire the
+        // matching snapshot tasks without introducing cycles: only direct
+        // project dependencies are followed.
+        project.gradle.projectsEvaluated {
+            for (upstream in upstreamProjectDependencies()) {
+                val snapshotTask = upstream.tasks.findByName("nullAwaySnapshot") ?: continue
+                task.configure { it.dependsOn(snapshotTask) }
+            }
+        }
     }
 
     private fun usesNullAwayBackend(): Boolean {
@@ -256,11 +267,14 @@ internal class NullAwayGradleSupport(
             options[OPTION_JAR_INFER_CACHE] = annotatorExtension.jarInferCacheDir
                 .get().asFile.absolutePath
         }
-        val libraryFiles = annotatorExtension.librarySnapshots.files
-            .filter { it.exists() }
-            .sortedBy { it.absolutePath }
-        if (libraryFiles.isNotEmpty() && !options.containsKey(OPTION_LIBRARY_FILES)) {
-            options[OPTION_LIBRARY_FILES] = libraryFiles.joinToString(File.pathSeparator) {
+        val libraryFiles = LinkedHashSet<File>()
+        libraryFiles.addAll(
+            annotatorExtension.librarySnapshots.files.filter { it.exists() }
+        )
+        libraryFiles.addAll(upstreamProjectSnapshotFiles())
+        val sortedLibraryFiles = libraryFiles.sortedBy { it.absolutePath }
+        if (sortedLibraryFiles.isNotEmpty() && !options.containsKey(OPTION_LIBRARY_FILES)) {
+            options[OPTION_LIBRARY_FILES] = sortedLibraryFiles.joinToString(File.pathSeparator) {
                 it.absolutePath
             }
         }
@@ -285,6 +299,49 @@ internal class NullAwayGradleSupport(
                     it.absolutePath
                 }
             }
+        }
+    }
+
+    private fun upstreamProjectDependencies(): List<Project> {
+        val result = LinkedHashSet<Project>()
+        for (configuration in project.configurations) {
+            if (configuration.name.contains("test", ignoreCase = true)) continue
+            try {
+                configuration.allDependencies
+                    .filterIsInstance<ProjectDependency>()
+                    .forEach { dependency ->
+                        val upstream = project.rootProject.findProject(dependency.path)
+                        if (upstream != null) result.add(upstream)
+                    }
+            } catch (_: Throwable) {
+                // Non-resolvable/incomplete configurations are irrelevant here.
+            }
+        }
+        result.remove(project)
+        return result.filter(::hasJavaSources)
+    }
+
+    /**
+     * Kotlin-only upstream modules often have no Java compile target; their
+     * annotator run fails with "AnnotatorScanner is not configured", and a hard
+     * task dependency would skip this module's analysis. Only merge snapshots
+     * from sibling modules that actually have Java sources.
+     */
+    private fun hasJavaSources(project: Project): Boolean {
+        val javaRoot = project.file("src/main/java")
+        if (!javaRoot.isDirectory) return false
+        return javaRoot.walkTopDown().any { it.isFile && it.name.endsWith(".java") }
+    }
+
+    private fun upstreamProjectSnapshotFiles(): List<File> {
+        return upstreamProjectDependencies().mapNotNull { upstream ->
+            val upstreamExtension = upstream.extensions.findByType(XLintExtension::class.java)
+                ?: return@mapNotNull null
+            if (!upstreamExtension.enabled.get() || !upstreamExtension.nullAwayAnnotator.enabled.get()) {
+                return@mapNotNull null
+            }
+            val file = upstreamExtension.nullAwayAnnotator.snapshotFile.get().asFile
+            file.takeIf { it.isFile }
         }
     }
 

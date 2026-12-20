@@ -20,15 +20,20 @@ import java.nio.file.StandardCopyOption
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.zip.ZipFile
 
 /**
  * Converts NullAway's curated library models into an XAP nullability snapshot.
  *
- * Two sources are supported:
+ * Four sources are supported:
  *
  * - the bundled JSpecify JDK models resource (`jspecify-jdk.astubx`) shipped by
  *   `com.uber.nullaway:nullaway`;
- * - `LibraryModelsHandler.DefaultLibraryModels`.
+ * - `LibraryModelsHandler.DefaultLibraryModels`;
+ * - declaration nullability annotations in Android SDK stub JARs
+ *   (`android.annotation.Nullable` / `NonNull` and `Recently*` variants);
+ * - a small exact-subject table for proven hot APIs that are unannotated in
+ *   those SDK/JDK artifacts.
  *
  * Only direct nullability facts are emitted. Flow-sensitive behavioral
  * contracts (`failIfNullParameters`, `nullImplies*`, `castToNonNullMethods`,
@@ -41,6 +46,51 @@ object NullAwayLibraryModelsConverter {
     private const val VERSION_1_FILE_MAGIC_NUMBER = 481874642
     private const val VERSION_2_FILE_MAGIC_NUMBER = 481874643
 
+    private val CURATED_FACTS = listOf(
+        Fact("java/nio/ByteBuffer", "allocate", "(I)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact("java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact("java/nio/ByteBuffer", "wrap", "([B)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact("java/nio/ByteBuffer", "wrap", "([BII)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact("java/nio/ByteBuffer", "duplicate", "()Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact("java/nio/ByteBuffer", "slice", "()Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
+        Fact(
+            "android/content/ContextWrapper",
+            "getBaseContext",
+            "()Landroid/content/Context;",
+            "method",
+            "return",
+            null,
+            "nonNull",
+        ),
+        Fact(
+            "android/os/Environment",
+            "getExternalStoragePublicDirectory",
+            "(Ljava/lang/String;)Ljava/io/File;",
+            "method",
+            "return",
+            null,
+            "nonNull",
+        ),
+        Fact(
+            "android/graphics/BitmapFactory",
+            "decodeResource",
+            "(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;",
+            "method",
+            "return",
+            null,
+            "nullable",
+        ),
+        Fact(
+            "android/graphics/BitmapFactory",
+            "decodeResource",
+            "(Landroid/content/res/Resources;ILandroid/graphics/BitmapFactory\$Options;)Landroid/graphics/Bitmap;",
+            "method",
+            "return",
+            null,
+            "nullable",
+        ),
+    )
+
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.isEmpty()) {
@@ -49,6 +99,7 @@ object NullAwayLibraryModelsConverter {
         val output = File(args[0])
         var includeJSpecifyJdk = true
         var includeDefaultLibraryModels = true
+        var includeCuratedModels = true
         var jdkAstubxFile: File? = null
         var lookupClasspath: List<File> = emptyList()
         var index = 1
@@ -76,6 +127,7 @@ object NullAwayLibraryModelsConverter {
                 }
                 "--skip-jspecify-jdk" -> includeJSpecifyJdk = false
                 "--skip-default-library-models" -> includeDefaultLibraryModels = false
+                "--skip-curated-models" -> includeCuratedModels = false
                 else -> {
                     System.err.println("unknown argument: ${args[index]}")
                     usageAndExit()
@@ -99,18 +151,24 @@ object NullAwayLibraryModelsConverter {
                 ClassLoader.getPlatformClassLoader(),
             )
         }
+        val lookupFiles = lookupClasspath.filter { it.isFile }.sortedBy { it.absolutePath }
+        val androidJars = lookupFiles.filter { it.name == "android.jar" }
         try {
             val result = convert(
                 includeJSpecifyJdk = includeJSpecifyJdk,
                 includeDefaultLibraryModels = includeDefaultLibraryModels,
                 jdkAstubx = jdkAstubxFile?.inputStream(),
                 classLoader = lookupLoader ?: preferredClassLoader(),
+                androidJars = androidJars,
+                includeCuratedModels = includeCuratedModels,
             )
             output.parentFile?.mkdirs()
             writeAtomically(output, NullabilitySnapshotJson.encodeToString(result.toSnapshot()))
             println(
                 "XLint NullAway library snapshot: ${result.facts.size} facts " +
-                    "(JSpecify JDK=${result.jspecifyJdkFacts}, DefaultLibraryModels=${result.defaultLibraryModelsFacts}) " +
+                    "(JSpecify JDK=${result.jspecifyJdkFacts}, " +
+                    "DefaultLibraryModels=${result.defaultLibraryModelsFacts}, " +
+                    "Android=${result.androidFacts}, Curated=${result.curatedFacts}) " +
                     "-> ${output.absolutePath}"
             )
         } finally {
@@ -137,7 +195,8 @@ object NullAwayLibraryModelsConverter {
         System.err.println(
             "usage: NullAwayLibraryModelsConverter <output.json> " +
                 "[--jspecify-jdk-astubx <file>] [--lookup-classpath <path>] " +
-                "[--skip-jspecify-jdk] [--skip-default-library-models]"
+                "[--skip-jspecify-jdk] [--skip-default-library-models] " +
+                "[--skip-curated-models]"
         )
         kotlin.system.exitProcess(2)
     }
@@ -147,6 +206,8 @@ object NullAwayLibraryModelsConverter {
         val facts: List<Fact>,
         val jspecifyJdkFacts: Int,
         val defaultLibraryModelsFacts: Int,
+        val androidFacts: Int = 0,
+        val curatedFacts: Int = 0,
     ) {
         fun toSnapshot() = ConversionResult(facts.size, facts).toSnapshot()
     }
@@ -156,6 +217,8 @@ object NullAwayLibraryModelsConverter {
         includeDefaultLibraryModels: Boolean = true,
         jdkAstubx: InputStream? = null,
         classLoader: ClassLoader = preferredClassLoader(),
+        androidJars: List<File> = emptyList(),
+        includeCuratedModels: Boolean = true,
     ): CombinedConversionResult {
         val index = ClasspathIndex(classLoader)
         val jdkFacts = FactCollector()
@@ -173,13 +236,25 @@ object NullAwayLibraryModelsConverter {
         if (includeDefaultLibraryModels) {
             convertDefaultLibraryModels(index, modelFacts)
         }
+        val androidFacts = FactCollector()
+        for (androidJar in androidJars) {
+            convertAndroidAnnotations(androidJar, androidFacts)
+        }
+        val curatedFacts = FactCollector()
+        if (includeCuratedModels) {
+            convertCuratedModels(curatedFacts)
+        }
         val merged = FactCollector()
         jdkFacts.all().forEach(merged::record)
         modelFacts.all().forEach(merged::record)
+        androidFacts.all().forEach(merged::record)
+        curatedFacts.all().forEach(merged::record)
         return CombinedConversionResult(
             facts = merged.sortedFacts(),
             jspecifyJdkFacts = jdkFacts.size,
             defaultLibraryModelsFacts = modelFacts.size,
+            androidFacts = androidFacts.size,
+            curatedFacts = curatedFacts.size,
         )
     }
 
@@ -569,6 +644,192 @@ object NullAwayLibraryModelsConverter {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Android SDK declaration annotations and curated hot APIs
+    // ---------------------------------------------------------------------
+
+    /**
+     * Android SDK stubs carry declaration annotations such as
+     * `android.annotation.Nullable` / `NonNull` (and AndroidX `Recently*`
+     * aliases) even though the Gradle dependency source analyzer never sees
+     * `android.jar`. Emit those direct facts so the backend can resolve common
+     * framework methods instead of leaving them as platform types.
+     */
+    private fun convertAndroidAnnotations(jar: File, facts: FactCollector) {
+        if (!jar.isFile) return
+        try {
+            ZipFile(jar).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory || !entry.name.endsWith(".class")) continue
+                    if (entry.name == "module-info.class" || entry.name.endsWith("/module-info.class")) continue
+                    val bytes = try {
+                        zip.getInputStream(entry).use { it.readBytes() }
+                    } catch (_: Throwable) {
+                        continue
+                    }
+                    try {
+                        ClassReader(bytes).accept(
+                            AndroidAnnotationVisitor(facts),
+                            ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
+                        )
+                    } catch (_: Throwable) {
+                        // Malformed or unsupported class files must not abort
+                        // model generation for the rest of the SDK jar.
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // A missing/corrupt SDK jar keeps the existing UNKNOWN fallback.
+        }
+    }
+
+    private class AndroidAnnotationVisitor(
+        private val facts: FactCollector,
+    ) : ClassVisitor(Opcodes.ASM9) {
+        private var owner: String? = null
+
+        override fun visit(
+            version: Int,
+            access: Int,
+            name: String,
+            signature: String?,
+            superName: String?,
+            interfaces: Array<out String>?,
+        ) {
+            owner = name
+        }
+
+        override fun visitField(
+            access: Int,
+            name: String,
+            descriptor: String,
+            signature: String?,
+            value: Any?,
+        ): FieldVisitor? {
+            val currentOwner = owner ?: return null
+            if (access and Opcodes.ACC_SYNTHETIC != 0) return null
+            if (!isReferenceDescriptor(descriptor)) return null
+            return object : FieldVisitor(Opcodes.ASM9) {
+                private var annotationValue: String? = null
+
+                override fun visitAnnotation(descriptor: String, visible: Boolean): org.objectweb.asm.AnnotationVisitor? {
+                    annotationValue = mergeAnnotationValue(annotationValue, classifyAnnotation(descriptor))
+                    return null
+                }
+
+                override fun visitEnd() {
+                    val resolved = annotationValue ?: return
+                    facts.record(
+                        Fact(
+                            currentOwner,
+                            name,
+                            descriptor,
+                            "field",
+                            "field",
+                            null,
+                            resolved,
+                        )
+                    )
+                }
+            }
+        }
+
+        override fun visitMethod(
+            access: Int,
+            name: String,
+            descriptor: String,
+            signature: String?,
+            exceptions: Array<out String>?,
+        ): MethodVisitor? {
+            val currentOwner = owner ?: return null
+            if (name == "<clinit>") return null
+            if (access and (Opcodes.ACC_SYNTHETIC or Opcodes.ACC_BRIDGE) != 0) return null
+            val parameterDescriptors = methodParameterDescriptors(descriptor)
+            return object : MethodVisitor(Opcodes.ASM9) {
+                private var returnValue: String? = null
+                private val parameterValues = HashMap<Int, String>()
+
+                override fun visitAnnotation(descriptor: String, visible: Boolean): org.objectweb.asm.AnnotationVisitor? {
+                    returnValue = mergeAnnotationValue(returnValue, classifyAnnotation(descriptor))
+                    return null
+                }
+
+                override fun visitParameterAnnotation(
+                    parameter: Int,
+                    descriptor: String,
+                    visible: Boolean,
+                ): org.objectweb.asm.AnnotationVisitor? {
+                    if (parameter in parameterDescriptors.indices) {
+                        parameterValues[parameter] = mergeAnnotationValue(
+                            parameterValues[parameter],
+                            classifyAnnotation(descriptor),
+                        ) ?: return null
+                    }
+                    return null
+                }
+
+                override fun visitEnd() {
+                    val close = descriptor.indexOf(')')
+                    if (close < 0) return
+                    val returnDescriptor = descriptor.substring(close + 1)
+                    val resolvedReturn = returnValue
+                    if (resolvedReturn != null && isReferenceDescriptor(returnDescriptor)) {
+                        facts.record(
+                            methodFact(currentOwner, name, descriptor, "return", null, resolvedReturn)
+                        )
+                    }
+                    for ((index, value) in parameterValues) {
+                        val parameterDescriptor = parameterDescriptors.getOrNull(index) ?: continue
+                        if (!isReferenceDescriptor(parameterDescriptor)) continue
+                        facts.record(
+                            methodFact(currentOwner, name, descriptor, "parameter", index, value)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun mergeAnnotationValue(current: String?, incoming: String?): String? {
+        if (incoming == null) return current
+        if (current == "nullable" || incoming == "nullable") return "nullable"
+        return incoming
+    }
+
+    private fun methodParameterDescriptors(descriptor: String): List<String> {
+        val close = descriptor.indexOf(')')
+        if (close < 0) return emptyList()
+        val result = ArrayList<String>()
+        var index = 1
+        while (index < close) {
+            val start = index
+            while (index < descriptor.length && descriptor[index] == '[') index++
+            if (index >= descriptor.length) return emptyList()
+            if (descriptor[index] == 'L') {
+                val end = descriptor.indexOf(';', index)
+                if (end < 0) return emptyList()
+                index = end + 1
+            } else {
+                index++
+            }
+            result.add(descriptor.substring(start, index))
+        }
+        return result
+    }
+
+    /**
+     * Small, exact-subject models for hot APIs that lack declaration
+     * annotations in Android stubs or JSpecify's JDK snapshot. Keep this list
+     * deliberately narrow; do not infer whole packages by name.
+     */
+    private fun convertCuratedModels(facts: FactCollector) {
+        for (fact in CURATED_FACTS) {
+            facts.record(fact)
+        }
+    }
+
     private fun addModelMethodFact(
         methodRef: RawMethodRef,
         parameterIndex: Int,
@@ -937,8 +1198,8 @@ object NullAwayLibraryModelsConverter {
             .substringAfterLast('/')
             .lowercase()
         return when (simple) {
-            "nullable", "checkfornull", "allownull" -> "nullable"
-            "nonnull", "notnull" -> "nonNull"
+            "nullable", "checkfornull", "allownull", "recentlynullable" -> "nullable"
+            "nonnull", "notnull", "recentlynonnull" -> "nonNull"
             else -> null
         }
     }
