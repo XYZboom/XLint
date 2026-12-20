@@ -109,7 +109,7 @@ abstract class NullAwaySnapshotTask : DefaultTask() {
             cache.store(identity, cacheFingerprint.get(), snapshotJson)
             logger.lifecycle(
                 "Stored NullAwayAnnotator snapshot cache for ${identity.source} @ " +
-                    "${identity.commit}: ${cache.entryDir(identity)}"
+                    "${identity.commit}: ${cache.entryDir(identity, cacheFingerprint.get())}"
             )
         }
     }

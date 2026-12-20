@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import com.google.gson.GsonBuilder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
@@ -47,7 +48,7 @@ class NullAwaySourceCacheTest {
         assertNull(
             cache.lookup(identity.copy(cacheKey = "local:/repo:commit-2", commit = "commit-2"), fingerprint),
         )
-        assertTrue(Files.isRegularFile(cache.metadataPath(identity)))
+        assertTrue(Files.isRegularFile(cache.metadataPath(identity, fingerprint)))
     }
 
     @Test
@@ -63,15 +64,50 @@ class NullAwaySourceCacheTest {
     }
 
     @Test
-    fun `replaces a stale fingerprint entry without failing the store`() {
+    fun `keeps sibling module fingerprints side by side`() {
         val cache = NullAwaySourceCache(tempDir.resolve("cache"))
         val identity = NullAwaySourceCacheIdentity("local:/repo:commit-1", "local-git", "/repo", "commit-1")
         cache.store(identity, fingerprint, snapshot)
         val updated = snapshot.replace("nonNull", "nullable")
-        val stored = cache.store(identity, fingerprint + "-new", updated)
-        assertNull(cache.lookup(identity, fingerprint))
-        assertEquals(stored, cache.lookup(identity, fingerprint + "-new"))
+        val otherFingerprint = fingerprint + "-new"
+        val stored = cache.store(identity, otherFingerprint, updated)
+        assertEquals(cache.snapshotPath(identity, fingerprint), cache.lookup(identity, fingerprint))
+        assertEquals(stored, cache.lookup(identity, otherFingerprint))
+        assertEquals(snapshot, Files.readString(cache.lookup(identity, fingerprint)!!))
         assertEquals(updated, Files.readString(stored))
+        assertNotEquals(
+            cache.entryDir(identity, fingerprint),
+            cache.entryDir(identity, otherFingerprint),
+        )
+    }
+
+    @Test
+    fun `reads legacy repo-level cache entries without deleting them`() {
+        val cache = NullAwaySourceCache(tempDir.resolve("cache"))
+        val identity = NullAwaySourceCacheIdentity("local:/repo:commit-1", "local-git", "/repo", "commit-1")
+        val legacyDir = cache.root.resolve(NullAwaySourceCache.sha256Hex(identity.cacheKey))
+        Files.createDirectories(legacyDir)
+        Files.writeString(legacyDir.resolve(NullAwaySourceCache.SNAPSHOT_FILE), snapshot)
+        val metadata = GsonBuilder().create().toJson(
+            mapOf(
+                "cacheKey" to identity.cacheKey,
+                "sourceKind" to identity.sourceKind,
+                "source" to identity.source,
+                "commit" to identity.commit,
+                "fingerprint" to fingerprint,
+                "snapshotSha256" to NullAwaySourceCache.sha256Hex(snapshot),
+            )
+        )
+        Files.writeString(legacyDir.resolve(NullAwaySourceCache.METADATA_FILE), metadata)
+
+        val hit = cache.lookup(identity, fingerprint)
+        assertEquals(legacyDir.resolve(NullAwaySourceCache.SNAPSHOT_FILE), hit)
+
+        val otherFingerprint = fingerprint + "-new"
+        val stored = cache.store(identity, otherFingerprint, snapshot.replace("nonNull", "nullable"))
+        assertTrue(Files.isRegularFile(legacyDir.resolve(NullAwaySourceCache.SNAPSHOT_FILE)))
+        assertEquals(legacyDir.resolve(NullAwaySourceCache.SNAPSHOT_FILE), cache.lookup(identity, fingerprint))
+        assertEquals(stored, cache.lookup(identity, otherFingerprint))
     }
 
     @Test

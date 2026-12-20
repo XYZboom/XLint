@@ -235,7 +235,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             val stored = cache.store(identity, fingerprint, snapshotJson)
             Files.copy(stored, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             logger.lifecycle(
-                "Stored NullAway dependency source cache for $coordinate: ${cache.entryDir(identity)}"
+                "Stored NullAway dependency source cache for $coordinate: ${cache.entryDir(identity, fingerprint)}"
             )
         } else {
             Files.copy(snapshotFile.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)

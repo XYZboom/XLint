@@ -50,20 +50,31 @@ internal class NullAwaySourceCache(
 ) {
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
-    fun entryDir(identity: NullAwaySourceCacheIdentity): Path =
+    private fun legacyEntryDir(identity: NullAwaySourceCacheIdentity): Path =
         root.resolve(sha256Hex(identity.cacheKey))
 
-    fun snapshotPath(identity: NullAwaySourceCacheIdentity): Path =
-        entryDir(identity).resolve(SNAPSHOT_FILE)
+    fun entryDir(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
+        root.resolve(sha256Hex(identity.cacheKey + "\u0000" + fingerprint))
 
-    fun metadataPath(identity: NullAwaySourceCacheIdentity): Path =
-        entryDir(identity).resolve(METADATA_FILE)
+    fun snapshotPath(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
+        entryDir(identity, fingerprint).resolve(SNAPSHOT_FILE)
+
+    fun metadataPath(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
+        entryDir(identity, fingerprint).resolve(METADATA_FILE)
 
     fun lookup(
         identity: NullAwaySourceCacheIdentity,
         fingerprint: String,
     ): Path? {
-        val entry = entryDir(identity)
+        return lookupEntry(entryDir(identity, fingerprint), identity, fingerprint)
+            ?: lookupEntry(legacyEntryDir(identity), identity, fingerprint)
+    }
+
+    private fun lookupEntry(
+        entry: Path,
+        identity: NullAwaySourceCacheIdentity,
+        fingerprint: String,
+    ): Path? {
         val metadataFile = entry.resolve(METADATA_FILE)
         if (!Files.isRegularFile(metadataFile)) return null
         val metadata = try {
@@ -102,7 +113,7 @@ internal class NullAwaySourceCache(
             fingerprint = fingerprint,
             snapshotSha256 = sha256Hex(snapshotJson),
         )
-        val entry = entryDir(identity)
+        val entry = entryDir(identity, fingerprint)
         Files.createDirectories(root)
         val tempDir = Files.createTempDirectory(root, ".tmp-")
         try {
