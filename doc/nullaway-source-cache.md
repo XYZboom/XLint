@@ -80,11 +80,33 @@ Source identity alone is insufficient. Stored metadata includes a canonical fing
 - NullAway, NullAwayAnnotator and Error Prone versions;
 - JDK version;
 - analysis configuration (annotation names, initializer, language level, build command);
-- classpath/tooling digest.
+- snapshot converter implementation digest and annotator classpath digest.
+
+The local project source fingerprint deliberately does not include XLint's whole tool JAR or
+XLint analysis classes. Those are snapshot consumers; rebuilding XLint with unchanged analysis
+inputs must not invalidate cached project snapshots. The converter digest covers only
+`NullAwayAnnotatorSnapshotConverter` and the snapshot protocol/model classes whose code can
+affect the JSON output.
 
 A changed fingerprint is a miss; the stale entry is replaced atomically on the next successful
 store. For generated dependency harnesses the fingerprint additionally includes the dependency
-coordinate, source JAR path/digest and resolved compile classpath.
+coordinate, source JAR path, resolved compile classpath, and the same converter digest. The
+source JAR content digest is part of the cache identity key.
+
+Known fingerprint limitations for maintainers:
+
+- local project build files and configuration are covered by the git commit identity plus
+  `buildCommand`; an init script referenced by `buildCommand` from outside the repository is
+  not separately hashed;
+- local project `nullAwayVersion` and `errorProneVersion` are placeholders
+  (`target-build-configured`) because the real versions are supplied by the target build
+  configuration covered by the source commit and `buildCommand`;
+- the converter digest intentionally covers only converter/protocol semantics, not
+  serialization or runtime support libraries (for example Gson/ASM): cache validity is about
+  functional nullability facts, not byte-identical JSON serialization;
+- the shared `SourceAnalysisFingerprint` in `xlint-nullability-model` remains a separate
+  seven-field schema; the Gradle plugin's six-field `NullAwaySourceCacheFingerprint` format is
+  what this document describes.
 
 ## 3. Cache storage behavior
 

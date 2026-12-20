@@ -115,6 +115,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             return
         }
         val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
+        val converterFingerprint = NullAwaySnapshotConverterFingerprint.compute(toolClasspath.files)
         val jarFile = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
         val classpaths = if (dependencyClasspaths.isPresent) dependencyClasspaths.get() else emptyMap()
         for ((coordinate, sourceJar) in entries) {
@@ -125,7 +126,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                 .filter { it.isFile && it.extension == "jar" }
                 .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
-            val fingerprint = fingerprint(coordinate, sourceJar, compileFiles)
+            val fingerprint = fingerprint(coordinate, compileFiles, converterFingerprint)
             val target = File(outputRoot, safeName(coordinate) + ".json")
             if (useCache.get()) {
                 val cached = cache.lookup(identity, fingerprint)
@@ -260,7 +261,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             """
             plugins {
                 id 'java'
-                id 'net.ltgt.errorprone' version '4.4.0'
+                id 'net.ltgt.errorprone' version '${ERROR_PRONE_PLUGIN_VERSION}'
             }
 
             repositories {
@@ -269,7 +270,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
             dependencies {
             $classpathLines
-                implementation 'com.google.code.findbugs:jsr305:3.0.2'
+                implementation 'com.google.code.findbugs:jsr305:${JSR305_VERSION}'
                 annotationProcessor 'edu.ucr.cs.riple.annotator:annotator-scanner:${annotatorVersion.get()}'
                 annotationProcessor 'com.uber.nullaway:nullaway:${nullAwayVersion.get()}'
                 errorprone 'com.google.errorprone:error_prone_core:${errorProneVersion.get()}'
@@ -354,12 +355,11 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
     private fun fingerprint(
         coordinate: String,
-        sourceJar: File,
         compileFiles: List<File>,
+        converterFingerprint: String,
     ): String {
         val config = listOf(
             coordinate,
-            sourceJar.absolutePath,
             nullAwayVersion.get(),
             errorProneVersion.get(),
             annotatorVersion.get(),
@@ -368,9 +368,13 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             suppressRemainingAnnotation.get(),
             languageLevel.get(),
             gradleExecutable.get(),
-            "4.4.0",
+            ERROR_PRONE_PLUGIN_VERSION,
+            JSR305_VERSION,
+            compileFiles.joinToString("\u0000") {
+                "${it.name}:${NullAwaySourceCache.sha256Hex(it)}"
+            },
+            converterFingerprint,
         ).joinToString("\u0000")
-        val classpath = compileFiles.joinToString("\u0000") { "${it.absolutePath}:${it.length()}" }
         return NullAwaySourceCacheFingerprint(
             protocolVersion = "0.1",
             nullAwayVersion = nullAwayVersion.get(),
@@ -378,7 +382,6 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             errorProneVersion = errorProneVersion.get(),
             jdkVersion = System.getProperty("java.version") ?: "unknown",
             configFingerprint = NullAwaySourceCache.sha256Hex(config),
-            classpathFingerprint = NullAwaySourceCache.sha256Hex(classpath),
         ).canonicalString()
     }
 
@@ -409,4 +412,9 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
     private fun groovyString(value: String): String =
         "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    private companion object {
+        private const val ERROR_PRONE_PLUGIN_VERSION = "4.4.0"
+        private const val JSR305_VERSION = "3.0.2"
+    }
 }
