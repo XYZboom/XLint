@@ -9,6 +9,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.TreeMap
+import java.util.zip.ZipFile
 
 /**
  * Persistent cache for NullAwayAnnotator snapshots stored under
@@ -32,7 +34,6 @@ internal data class NullAwaySourceCacheFingerprint(
     val errorProneVersion: String,
     val jdkVersion: String,
     val configFingerprint: String,
-    val classpathFingerprint: String,
 ) {
     fun canonicalString(): String = listOf(
         protocolVersion,
@@ -41,7 +42,6 @@ internal data class NullAwaySourceCacheFingerprint(
         errorProneVersion,
         jdkVersion,
         configFingerprint,
-        classpathFingerprint,
     ).joinToString("\u0000")
 }
 
@@ -185,6 +185,25 @@ internal class NullAwaySourceCache(
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
             return digest.joinToString("") { "%02x".format(it) }
         }
+
+        private val fileDigests = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        fun sha256Hex(file: java.io.File): String {
+            if (!file.isFile) return "missing:${file.absolutePath}"
+            val cacheKey = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+            return fileDigests.computeIfAbsent(cacheKey) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        }
     }
 }
 
@@ -195,6 +214,11 @@ internal object NullAwaySourceCacheFingerprints {
         annotatorClasspath: Collection<java.io.File>,
         toolClasspath: Collection<java.io.File>,
     ): String {
+        val classpath = annotatorClasspath
+            .map { it.name to NullAwaySourceCache.sha256Hex(it) }
+            .distinctBy { it.first }
+            .sortedBy { it.first }
+            .joinToString("\u0000") { "${it.first}:${it.second}" }
         val config = listOf(
             extension.buildCommand.orNull.orEmpty().trim(),
             extension.nullableAnnotation.get(),
@@ -202,12 +226,13 @@ internal object NullAwaySourceCacheFingerprints {
             extension.suppressRemainingAnnotation.get(),
             extension.languageLevel.get(),
             projectPathFromRoot.trim(),
+            classpath,
+            if (extension.useCache.get()) {
+                NullAwaySnapshotConverterFingerprint.compute(toolClasspath)
+            } else {
+                "cache-disabled"
+            },
         ).joinToString("\u0000")
-        val classpath = (annotatorClasspath + toolClasspath)
-            .map { it.absolutePath to (if (it.isFile) it.length() else -1L) }
-            .distinctBy { it.first }
-            .sortedBy { it.first }
-            .joinToString("\u0000") { "${it.first}:${it.second}" }
         return NullAwaySourceCacheFingerprint(
             protocolVersion = "0.1",
             nullAwayVersion = "target-build-configured",
@@ -215,8 +240,81 @@ internal object NullAwaySourceCacheFingerprints {
             errorProneVersion = "target-build-configured",
             jdkVersion = System.getProperty("java.version") ?: "unknown",
             configFingerprint = NullAwaySourceCache.sha256Hex(config),
-            classpathFingerprint = NullAwaySourceCache.sha256Hex(classpath),
         ).canonicalString()
+    }
+}
+
+/**
+ * Fingerprints only the snapshot converter implementation and its protocol
+ * model classes. XLint's analysis code (processors, backends, JavaSubjects,
+ * etc.) is a consumer of these snapshots and must not invalidate them.
+ */
+internal object NullAwaySnapshotConverterFingerprint {
+    private val CONVERTER_CLASS_PREFIXES = listOf(
+        "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter",
+        "io/github/xyzboom/xlint/analysis/AnalysisProtocolKt",
+        "io/github/xyzboom/xlint/analysis/NullabilitySnapshotJson",
+        "io/github/xyzboom/xlint/analysis/NullabilitySnapshot",
+        "io/github/xyzboom/xlint/analysis/NullabilityFact",
+        "io/github/xyzboom/xlint/analysis/Subject",
+        "io/github/xyzboom/xlint/analysis/Element",
+        "io/github/xyzboom/xlint/analysis/JavaNullability",
+        "io/github/xyzboom/xlint/analysis/SnapshotJsonFields",
+    )
+
+    fun compute(toolClasspath: Collection<java.io.File>): String {
+        val cacheKey = toolClasspath.joinToString("\u0000") { file ->
+            val metadata = if (file.isFile) "${file.length()}:${file.lastModified()}" else "dir"
+            "${file.absolutePath}:$metadata"
+        }
+        return computedCache.computeIfAbsent(cacheKey) { computeUncached(toolClasspath) }
+    }
+
+    private fun computeUncached(toolClasspath: Collection<java.io.File>): String {
+        val entries = TreeMap<String, ByteArray>()
+        for (file in toolClasspath) {
+            if (file.isFile && file.name.endsWith(".jar")) {
+                ZipFile(file).use { zip ->
+                    val zipEntries = zip.entries()
+                    while (zipEntries.hasMoreElements()) {
+                        val entry = zipEntries.nextElement()
+                        if (entry.isDirectory || !isConverterClass(entry.name)) continue
+                        entries.putIfAbsent(entry.name, zip.getInputStream(entry).use { it.readBytes() })
+                    }
+                }
+            } else if (file.isDirectory) {
+                val root = file.toPath()
+                java.nio.file.Files.walk(root).use { stream ->
+                    stream.filter { java.nio.file.Files.isRegularFile(it) }.forEach { path ->
+                        val entryName = root.relativize(path).toString().replace(java.io.File.separatorChar, '/')
+                        if (isConverterClass(entryName)) {
+                            entries.putIfAbsent(entryName, java.nio.file.Files.readAllBytes(path))
+                        }
+                    }
+                }
+            }
+        }
+        check(entries.isNotEmpty()) {
+            "No NullAway snapshot converter classes found in tool classpath: " +
+                toolClasspath.joinToString { it.absolutePath }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        for ((name, bytes) in entries) {
+            digest.update(name.toByteArray(StandardCharsets.UTF_8))
+            digest.update(0)
+            digest.update(bytes)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private val computedCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun isConverterClass(entryName: String): Boolean {
+        if (!entryName.endsWith(".class")) return false
+        val className = entryName.removeSuffix(".class")
+        return CONVERTER_CLASS_PREFIXES.any { prefix ->
+            className == prefix || className.startsWith(prefix + "$")
+        }
     }
 }
 

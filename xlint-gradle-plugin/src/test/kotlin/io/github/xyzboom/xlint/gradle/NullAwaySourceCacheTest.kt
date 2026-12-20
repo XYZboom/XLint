@@ -1,6 +1,7 @@
 package io.github.xyzboom.xlint.gradle
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -8,6 +9,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class NullAwaySourceCacheTest {
     @TempDir
@@ -19,7 +22,14 @@ class NullAwaySourceCacheTest {
            "element":{"kind":"return"},"property":"nullability","value":"nonNull"}
         ]}
     """.trimIndent()
-    private val fingerprint = "0.1\u0000nullaway\u0000annotator\u0000errorprone\u000017\u0000cfg\u0000cp"
+    private val fingerprint = NullAwaySourceCacheFingerprint(
+        protocolVersion = "0.1",
+        nullAwayVersion = "nullaway",
+        annotatorVersion = "annotator",
+        errorProneVersion = "errorprone",
+        jdkVersion = "17",
+        configFingerprint = "cfg",
+    ).canonicalString()
 
     @Test
     fun `stores and reloads snapshots by identity and fingerprint`() {
@@ -90,6 +100,197 @@ class NullAwaySourceCacheTest {
 
         Files.writeString(repo.resolve("dirty.txt"), "dirty")
         assertNull(NullAwayLocalGitIdentity.resolve(repo))
+    }
+
+    @Test
+    fun `snapshot converter fingerprint ignores unrelated tool classpath entries and paths`() {
+        val firstDir = Files.createDirectories(tempDir.resolve("first"))
+        val secondDir = Files.createDirectories(tempDir.resolve("second-with-longer-name"))
+        val converterEntry = "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter.class"
+        val nestedEntry = "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter\$Fact.class"
+        val firstJar = firstDir.resolve("xlint-runner.jar")
+        jar(
+            firstJar,
+            mapOf(
+                converterEntry to "converter-v1",
+                nestedEntry to "fact-v1",
+            ),
+        )
+        val secondJar = secondDir.resolve("xlint-runner-with-extra-entries.jar")
+        jar(
+            secondJar,
+            mapOf(
+                converterEntry to "converter-v1",
+                nestedEntry to "fact-v1",
+                "io/github/xyzboom/xlint/analysis/JavaSubjectsKt.class" to "analysis-code-changed",
+                "extra/Unrelated.class" to "unrelated",
+            ),
+        )
+        val firstFingerprint = NullAwaySnapshotConverterFingerprint.compute(listOf(firstJar.toFile()))
+        assertEquals(
+            firstFingerprint,
+            NullAwaySnapshotConverterFingerprint.compute(listOf(secondJar.toFile())),
+        )
+
+        val changedConverterJar = firstDir.resolve("xlint-runner-changed.jar")
+        jar(
+            changedConverterJar,
+            mapOf(
+                converterEntry to "converter-v2",
+                nestedEntry to "fact-v1",
+            ),
+        )
+        assertNotEquals(
+            firstFingerprint,
+            NullAwaySnapshotConverterFingerprint.compute(listOf(changedConverterJar.toFile())),
+        )
+
+        val changedNestedJar = firstDir.resolve("xlint-runner-changed-nested.jar")
+        jar(
+            changedNestedJar,
+            mapOf(
+                converterEntry to "converter-v1",
+                nestedEntry to "fact-v2",
+            ),
+        )
+        assertNotEquals(
+            firstFingerprint,
+            NullAwaySnapshotConverterFingerprint.compute(listOf(changedNestedJar.toFile())),
+        )
+    }
+
+    @Test
+    fun `fingerprint canonical string has six fields`() {
+        assertEquals(6, fingerprint.split("\u0000").size)
+    }
+
+    @Test
+    fun `snapshot converter fingerprint supports class directories and first-wins duplicate classes`() {
+        val dirEntries = Files.createDirectories(
+            tempDir.resolve("classes/com/github/tnoalex/runner")
+        )
+        val converterFile = dirEntries.resolve("NullAwayAnnotatorSnapshotConverter.class")
+        Files.writeString(converterFile, "converter-v1")
+        val dirFingerprint = NullAwaySnapshotConverterFingerprint.compute(listOf(tempDir.resolve("classes").toFile()))
+
+        val firstJar = tempDir.resolve("first.jar")
+        jar(
+            firstJar,
+            mapOf(
+                "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter.class" to "converter-v1",
+            ),
+        )
+        assertEquals(
+            NullAwaySnapshotConverterFingerprint.compute(listOf(firstJar.toFile())),
+            dirFingerprint,
+        )
+
+        val secondJar = tempDir.resolve("second.jar")
+        jar(
+            secondJar,
+            mapOf(
+                "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter.class" to "converter-v2",
+            ),
+        )
+        assertEquals(
+            NullAwaySnapshotConverterFingerprint.compute(listOf(firstJar.toFile(), secondJar.toFile())),
+            NullAwaySnapshotConverterFingerprint.compute(listOf(firstJar.toFile())),
+        )
+        assertNotEquals(
+            dirFingerprint,
+            NullAwaySnapshotConverterFingerprint.compute(listOf(secondJar.toFile())),
+        )
+    }
+
+    @Test
+    fun `project fingerprint has six fields and ignores unrelated tool classpath entries`() {
+        val projectDir = Files.createDirectories(tempDir.resolve("project"))
+        val project = org.gradle.testfixtures.ProjectBuilder.builder()
+            .withProjectDir(projectDir.toFile())
+            .build()
+        val extension = project.objects.newInstance(XLintNullAwayAnnotatorExtension::class.java)
+        extension.buildCommand.set("./gradlew compileJava")
+
+        val firstDir = Files.createDirectories(tempDir.resolve("tool-a"))
+        val secondDir = Files.createDirectories(tempDir.resolve("tool-b-longer-dir"))
+        val converterEntry = "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter.class"
+        val firstJar = firstDir.resolve("runner.jar")
+        jar(firstJar, mapOf(converterEntry to "converter-v1"))
+        val secondJar = secondDir.resolve("runner-with-extra.jar")
+        jar(
+            secondJar,
+            mapOf(
+                converterEntry to "converter-v1",
+                "io/github/xyzboom/xlint/analysis/JavaSubjectsKt.class" to "unrelated-analysis-code",
+            ),
+        )
+        val first = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = emptyList(),
+            toolClasspath = listOf(firstJar.toFile()),
+        )
+        val second = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = emptyList(),
+            toolClasspath = listOf(secondJar.toFile()),
+        )
+        assertEquals(6, first.split("\u0000").size)
+        assertEquals(first, second)
+
+        val changedJar = firstDir.resolve("runner-changed.jar")
+        jar(changedJar, mapOf(converterEntry to "converter-v2"))
+        val changed = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = emptyList(),
+            toolClasspath = listOf(changedJar.toFile()),
+        )
+        assertNotEquals(first, changed)
+    }
+
+    @Test
+    fun `project fingerprint changes when annotator classpath content changes`() {
+        val projectDir = Files.createDirectories(tempDir.resolve("project-annotator-change"))
+        val project = org.gradle.testfixtures.ProjectBuilder.builder()
+            .withProjectDir(projectDir.toFile())
+            .build()
+        val extension = project.objects.newInstance(XLintNullAwayAnnotatorExtension::class.java)
+        extension.buildCommand.set("./gradlew compileJava")
+
+        val toolDir = Files.createDirectories(tempDir.resolve("tool-annotator"))
+        val toolJar = toolDir.resolve("runner.jar")
+        jar(
+            toolJar,
+            mapOf("com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter.class" to "converter-v1"),
+        )
+        val annotatorJar = Files.createDirectories(tempDir.resolve("annotator")).resolve("annotator-core-1.3.19.jar")
+        Files.write(annotatorJar, "aaaa".toByteArray())
+        val first = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = listOf(annotatorJar.toFile()),
+            toolClasspath = listOf(toolJar.toFile()),
+        )
+        Files.write(annotatorJar, "bbbb".toByteArray())
+        val second = NullAwaySourceCacheFingerprints.forProject(
+            extension = extension,
+            projectPathFromRoot = "app",
+            annotatorClasspath = listOf(annotatorJar.toFile()),
+            toolClasspath = listOf(toolJar.toFile()),
+        )
+        assertNotEquals(first, second)
+    }
+
+    private fun jar(path: Path, entries: Map<String, String>) {
+        ZipOutputStream(Files.newOutputStream(path)).use { zip ->
+            for ((name, content) in entries.toSortedMap()) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
+        }
     }
 
     private fun git(args: List<String>, dir: Path): String {
