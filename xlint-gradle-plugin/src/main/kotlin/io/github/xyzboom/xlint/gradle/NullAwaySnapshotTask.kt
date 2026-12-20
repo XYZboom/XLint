@@ -4,7 +4,6 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
@@ -55,9 +54,6 @@ abstract class NullAwaySnapshotTask : DefaultTask() {
     @get:Input
     abstract val cacheFingerprint: Property<String>
 
-    @get:Internal
-    abstract val legacyCacheFingerprints: ListProperty<String>
-
     @get:Inject
     abstract val execOperations: ExecOperations
 
@@ -77,16 +73,6 @@ abstract class NullAwaySnapshotTask : DefaultTask() {
         if (cacheContext != null) {
             val (identity, cache) = cacheContext
             val cachedSnapshot = cache.lookup(identity, cacheFingerprint.get())
-                ?: cache.migrateLegacy(
-                    identity,
-                    cacheFingerprint.get(),
-                    legacyCacheFingerprints.getOrElse(emptyList()),
-                )?.also {
-                    logger.lifecycle(
-                        "Migrated legacy NullAwayAnnotator snapshot cache for " +
-                            "${identity.source} @ ${identity.commit}"
-                    )
-                }
             if (cachedSnapshot != null) {
                 Files.copy(
                     cachedSnapshot,

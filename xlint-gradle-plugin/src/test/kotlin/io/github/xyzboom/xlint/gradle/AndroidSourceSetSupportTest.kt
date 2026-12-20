@@ -1,7 +1,9 @@
 package io.github.xyzboom.xlint.gradle
 
+import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -41,6 +43,22 @@ class AndroidSourceSetSupportTest {
         val resolved = AndroidSourceSetSupport.resolveAndroidJar(project)
 
         assertEquals(androidJar.canonicalFile, resolved?.canonicalFile)
+    }
+
+    @Test
+    fun `hasJavaSources honors custom source set and java srcDirs`() {
+        val projectDir = File(tempDir, "custom-source-set").apply { mkdirs() }
+        val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        project.pluginManager.apply("java")
+        project.extensions.getByType(SourceSetContainer::class.java)
+            .getByName("main")
+            .java
+            .srcDir("custom/java")
+        val javaFile = File(projectDir, "custom/java/demo/Sample.java")
+        javaFile.parentFile.mkdirs()
+        javaFile.writeText("package demo; class Sample {}")
+
+        assertTrue(AndroidSourceSetSupport.hasJavaSources(project, "main"))
     }
 
     class FakeAndroid(

@@ -163,14 +163,10 @@ private fun XLintContext.queryJavaExpressionNullability(
                 is PsiField -> {
                     val type = target.type
                     when {
-                        target.containingClass?.isEnum == true -> JavaNullability.NONNULL
                         type is PsiPrimitiveType -> JavaNullability.NONNULL
                         type is PsiClassType && type.resolve()?.isEnum == true &&
                             target.hasModifierProperty(com.intellij.psi.PsiModifier.STATIC) &&
                             target.hasModifierProperty(com.intellij.psi.PsiModifier.FINAL) -> JavaNullability.NONNULL
-                        type is PsiClassType && type.resolve()?.qualifiedName != null &&
-                            type.resolve()?.qualifiedName == target.containingClass?.qualifiedName ->
-                            JavaNullability.NONNULL
                         else -> nullabilityOf(target)
                     }
                 }
@@ -332,11 +328,11 @@ private fun XLintContext.queryJavaMethodNullability(
     // may be null. Explicit annotations/library models above stay authoritative.
     if (method.nullabilityScope() == JavaNullabilityScope.JAR && method.isJavaDeclaration()) {
         return if (overrideDefaults) {
-            // An unannotated Java super method with no explicit @Nullable fact is
-            // treated optimistically as non-null for override-consistency checks;
-            // explicit nullable facts from annotations still win above.
+            // An unannotated super parameter is non-null, while an unannotated
+            // super return may be null. Return UNKNOWN so callers fall back to
+            // their existing platform-type check when no explicit fact exists.
             when (element) {
-                Element.Return -> JavaNullability.NONNULL
+                Element.Return -> JavaNullability.UNKNOWN
                 is Element.Parameter -> JavaNullability.NONNULL
                 else -> JavaNullability.UNKNOWN
             }

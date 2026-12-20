@@ -171,9 +171,6 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
 
     context(context: XLintContext)
     override fun process(file: PsiJavaFile) {
-        if (System.getenv("XLINT_DISABLE_MISSING_NULLABILITY") == "1") {
-            return
-        }
         file.accept(object: JavaRecursiveElementVisitor() {
             override fun visitMethod(method: PsiMethod) {
                 if (!method.isInNullMarkedScope()) {

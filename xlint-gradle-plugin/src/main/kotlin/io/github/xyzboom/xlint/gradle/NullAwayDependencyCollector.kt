@@ -47,7 +47,9 @@ internal object NullAwayDependencyCollector {
             }
             for (configuration in configurations) {
                 val graph = resolveGraph(configuration) ?: continue
-                val excludedKeys = if (configuration.name == "compileClasspath") compileOnlyKeys else emptySet()
+                val excludedKeys = if (configuration.name == "compileClasspath" ||
+                    configuration.name.endsWith("CompileClasspath")
+                ) compileOnlyKeys else emptySet()
                 val modules = if (directOnly) {
                     val selected = LinkedHashSet<ComponentIdentifier>()
                     selected.addAll(graph.directModules(excludedKeys))

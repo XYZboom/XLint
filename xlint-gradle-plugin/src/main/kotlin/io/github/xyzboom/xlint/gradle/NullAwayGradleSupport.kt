@@ -122,7 +122,11 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
-                task.onlyIf { annotatorExtension.enabled.get() && hasJavaSources(project) }
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        hasJavaSources(project) &&
+                        !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+                }
                 task.outputs.upToDateWhen { false }
             },
         )
@@ -143,9 +147,16 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
-                task.onlyIf { annotatorExtension.enabled.get() && hasJavaSources(project) }
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        hasJavaSources(project) &&
+                        !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+                }
                 task.dependsOn(nullAwayAnnotate)
-                task.dependsOn(project.tasks.withType(org.gradle.api.tasks.compile.JavaCompile::class.java))
+                task.dependsOn(
+                    project.tasks.withType(org.gradle.api.tasks.compile.JavaCompile::class.java)
+                        .matching { !it.name.contains("Test", ignoreCase = true) }
+                )
             },
         )
 
@@ -232,16 +243,10 @@ internal class NullAwayGradleSupport(
         if (annotatorExtension.libraryModels.get()) {
             libraryModelsTask?.let { modelsTask -> task.configure { it.dependsOn(modelsTask) } }
         }
-        if (annotatorExtension.enabled.get() &&
-            hasJavaSources(project) &&
-            !annotatorExtension.buildCommand.orNull.isNullOrBlank()
-        ) {
+        if (annotatorExtension.enabled.get() && hasJavaSources(project)) {
             sourceSnapshotTask?.let { snapshotTask -> task.configure { it.dependsOn(snapshotTask) } }
         }
-        if (annotatorExtension.enabled.get() &&
-            annotatorExtension.dependencySourceAnalysis.get() &&
-            !annotatorExtension.buildCommand.orNull.isNullOrBlank()
-        ) {
+        if (annotatorExtension.enabled.get()) {
             dependencySourceTask?.let { dependencyTask -> task.configure { it.dependsOn(dependencyTask) } }
         }
         // Upstream sibling-module Java snapshots are merged into this
@@ -341,9 +346,7 @@ internal class NullAwayGradleSupport(
      * from sibling modules that actually have Java sources.
      */
     private fun hasJavaSources(project: Project): Boolean {
-        val javaRoot = project.file("src/main/java")
-        if (!javaRoot.isDirectory) return false
-        return javaRoot.walkTopDown().any { it.isFile && it.name.endsWith(".java") }
+        return AndroidSourceSetSupport.hasJavaSources(project, extension.sourceSet.get())
     }
 
     private fun upstreamProjectSnapshotFiles(): List<File> {

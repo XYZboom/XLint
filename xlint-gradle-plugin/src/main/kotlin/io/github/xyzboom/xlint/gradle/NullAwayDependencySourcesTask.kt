@@ -131,15 +131,9 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                 .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
             val fingerprint = fingerprint(coordinate, compileFiles, converterFingerprint)
-            val legacyFingerprint = legacyFingerprint(coordinate, sourceJar, compileFiles, converterFingerprint)
             val target = File(outputRoot, safeName(coordinate) + ".json")
             if (useCache.get()) {
                 val cached = cache.lookup(identity, fingerprint)
-                    ?: cache.migrateLegacy(identity, fingerprint, legacyFingerprint)?.also {
-                        logger.lifecycle(
-                            "Migrated legacy NullAway dependency source cache for $coordinate"
-                        )
-                    }
                 if (cached != null) {
                     Files.copy(cached, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                     logger.lifecycle(
@@ -340,10 +334,18 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         } ?: return
 
         val packages = LinkedHashSet<String>()
+        val packageRegex = Regex("""(?m)^\s*package\s+([A-Za-z0-9_.]+)\s*;""")
+        val rUsageRegex = Regex("""\bR\s*\.""")
         sourceRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.forEach { file ->
             val text = file.readText()
+            if (rUsageRegex.containsMatchIn(text)) {
+                packageRegex.find(text)?.groupValues?.getOrNull(1)
+                    ?.takeUnless { it == "android" }
+                    ?.let(packages::add)
+            }
             Regex("""import\s+([A-Za-z0-9_.]+)\.R\s*;""").findAll(text).forEach {
-                packages.add(it.groupValues[1])
+                val pkg = it.groupValues[1]
+                if (pkg != "android") packages.add(pkg)
             }
         }
         if (packages.isEmpty()) return
@@ -417,69 +419,13 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
     private fun mavenIdentity(coordinate: String, sourceJar: File): NullAwaySourceCacheIdentity {
         val parts = coordinate.split(':')
         require(parts.size >= 3) { "Invalid Maven coordinate: $coordinate" }
-        val sha = sha256Hex(sourceJar)
+        val sha = NullAwaySourceCache.sha256Hex(sourceJar)
         val key = "maven:${parts[0]}:${parts[1]}:${parts[2]}:sources:$sha"
         return NullAwaySourceCacheIdentity(
             cacheKey = key,
             sourceKind = "maven-source-jar",
             source = coordinate,
         )
-    }
-
-    private fun legacyFingerprint(
-        coordinate: String,
-        sourceJar: File,
-        compileFiles: List<File>,
-        converterFingerprint: String,
-    ): List<String> {
-        val oldConfig = listOf(
-            coordinate,
-            sourceJar.absolutePath,
-            nullAwayVersion.get(),
-            errorProneVersion.get(),
-            annotatorVersion.get(),
-            nullableAnnotation.get(),
-            initializer.get(),
-            suppressRemainingAnnotation.get(),
-            languageLevel.get(),
-            gradleExecutable.get(),
-            "4.4.0",
-        ).joinToString("\u0000")
-        val oldClasspath = compileFiles.joinToString("\u0000") { "${it.absolutePath}:${it.length()}" }
-        val jdk = System.getProperty("java.version") ?: "unknown"
-        val old7 = listOf(
-            "0.1",
-            nullAwayVersion.get(),
-            annotatorVersion.get(),
-            errorProneVersion.get(),
-            jdk,
-            NullAwaySourceCache.sha256Hex(oldConfig),
-            NullAwaySourceCache.sha256Hex(oldClasspath),
-        ).joinToString("\u0000")
-        val intermediateConfig = listOf(
-            coordinate,
-            sourceJar.absolutePath,
-            nullAwayVersion.get(),
-            errorProneVersion.get(),
-            annotatorVersion.get(),
-            nullableAnnotation.get(),
-            initializer.get(),
-            suppressRemainingAnnotation.get(),
-            languageLevel.get(),
-            gradleExecutable.get(),
-            "4.4.0",
-            oldClasspath,
-            converterFingerprint,
-        ).joinToString("\u0000")
-        val intermediate6 = listOf(
-            "0.1",
-            nullAwayVersion.get(),
-            annotatorVersion.get(),
-            errorProneVersion.get(),
-            jdk,
-            NullAwaySourceCache.sha256Hex(intermediateConfig),
-        ).joinToString("\u0000")
-        return listOf(old7, intermediate6).distinct()
     }
 
     private fun fingerprint(
@@ -525,19 +471,6 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
     private fun safeName(coordinate: String): String =
         coordinate.replace(Regex("[^A-Za-z0-9._-]"), "_")
-
-    private fun sha256Hex(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 
     private fun groovyString(value: String): String =
         "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"

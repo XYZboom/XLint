@@ -53,9 +53,6 @@ internal class NullAwaySourceCache(
     private fun legacyEntryDir(identity: NullAwaySourceCacheIdentity): Path =
         root.resolve(sha256Hex(identity.cacheKey))
 
-    fun entryDir(identity: NullAwaySourceCacheIdentity): Path =
-        legacyEntryDir(identity)
-
     fun entryDir(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
         root.resolve(sha256Hex(identity.cacheKey + "\u0000" + fingerprint))
 
@@ -98,35 +95,6 @@ internal class NullAwaySourceCache(
         if (metadata.snapshotSha256 != sha256Hex(snapshotText)) return null
         if (!isValidSnapshotJson(snapshotText)) return null
         return snapshotFile
-    }
-
-    fun migrateLegacy(
-        identity: NullAwaySourceCacheIdentity,
-        fingerprint: String,
-        legacyFingerprints: Collection<String>,
-    ): Path? {
-        if (legacyFingerprints.isEmpty()) return null
-        val entry = legacyEntryDir(identity)
-        val metadataFile = entry.resolve(METADATA_FILE)
-        if (!Files.isRegularFile(metadataFile)) return null
-        val metadata = try {
-            gson.fromJson(Files.readString(metadataFile, StandardCharsets.UTF_8), StoredMetadata::class.java)
-        } catch (_: Exception) {
-            return null
-        } ?: return null
-        if (metadata.cacheKey != identity.cacheKey) return null
-        val storedFingerprint = metadata.fingerprint ?: return null
-        if (storedFingerprint !in legacyFingerprints) return null
-        val snapshotFile = entry.resolve(SNAPSHOT_FILE)
-        if (!Files.isRegularFile(snapshotFile)) return null
-        val snapshotText = try {
-            Files.readString(snapshotFile, StandardCharsets.UTF_8)
-        } catch (_: Exception) {
-            return null
-        }
-        if (metadata.snapshotSha256 != sha256Hex(snapshotText)) return null
-        if (!isValidSnapshotJson(snapshotText)) return null
-        return store(identity, fingerprint, snapshotText)
     }
 
     fun store(
@@ -284,61 +252,6 @@ internal object NullAwaySourceCacheFingerprints {
             jdkVersion = System.getProperty("java.version") ?: "unknown",
             configFingerprint = NullAwaySourceCache.sha256Hex(config),
         ).canonicalString()
-    }
-
-    fun legacyProjectFingerprints(
-        extension: XLintNullAwayAnnotatorExtension,
-        projectPathFromRoot: String,
-        annotatorClasspath: Collection<java.io.File>,
-        toolClasspath: Collection<java.io.File>,
-    ): List<String> {
-        val oldConfigFields = listOf(
-            extension.buildCommand.orNull.orEmpty().trim(),
-            extension.nullableAnnotation.get(),
-            extension.initializer.get(),
-            extension.suppressRemainingAnnotation.get(),
-            extension.languageLevel.get(),
-            projectPathFromRoot.trim(),
-        )
-        val oldConfig = oldConfigFields.joinToString("\u0000")
-        val oldConfigHash = NullAwaySourceCache.sha256Hex(oldConfig)
-        val jdk = System.getProperty("java.version") ?: "unknown"
-        val annotatorVersion = extension.version.get()
-        val base7 = listOf(
-            "0.1",
-            "target-build-configured",
-            annotatorVersion,
-            "target-build-configured",
-            jdk,
-            oldConfigHash,
-        )
-        val intermediateClasspath = annotatorClasspath
-            .map { it.absolutePath to (if (it.isFile) it.length() else -1L) }
-            .distinctBy { it.first }
-            .sortedBy { it.first }
-            .joinToString("\u0000") { "${it.first}:${it.second}" }
-        val intermediateConfig = (oldConfigFields + listOf(
-            intermediateClasspath,
-            NullAwaySnapshotConverterFingerprint.compute(toolClasspath),
-        )).joinToString("\u0000")
-        val intermediate6 = listOf(
-            "0.1",
-            "target-build-configured",
-            annotatorVersion,
-            "target-build-configured",
-            jdk,
-            NullAwaySourceCache.sha256Hex(intermediateConfig),
-        ).joinToString("\u0000")
-
-        val old7 = toolClasspath.map { tool ->
-            val classpath = (annotatorClasspath + listOf(tool))
-                .map { it.absolutePath to (if (it.isFile) it.length() else -1L) }
-                .distinctBy { it.first }
-                .sortedBy { it.first }
-                .joinToString("\u0000") { "${it.first}:${it.second}" }
-            (base7 + NullAwaySourceCache.sha256Hex(classpath)).joinToString("\u0000")
-        }
-        return (listOf(intermediate6) + old7).distinct()
     }
 }
 

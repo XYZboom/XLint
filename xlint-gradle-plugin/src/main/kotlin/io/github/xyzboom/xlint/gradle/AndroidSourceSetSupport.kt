@@ -21,6 +21,28 @@ internal object AndroidSourceSetSupport {
     fun isAndroidProject(project: Project): Boolean =
         project.extensions.findByName("android") != null
 
+    fun collectJavaSourceDirs(project: Project, sourceSetName: String): List<File> {
+        val result = LinkedHashSet<File>()
+        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+        sourceSets?.findByName(sourceSetName)?.allJava?.srcDirs?.forEach(result::add)
+        val androidExtension = project.extensions.findByName("android")
+        if (androidExtension != null) {
+            val androidSourceSets = invokeNoArg(androidExtension, "getSourceSets")
+            val androidSourceSet = androidSourceSets?.let { findByName(it, sourceSetName) }
+            if (androidSourceSet != null) {
+                collectDirSet(project, androidSourceSet, "getJava", result)
+            }
+        }
+        result.add(project.file("src/$sourceSetName/java"))
+        return result.toList()
+    }
+
+    fun hasJavaSources(project: Project, sourceSetName: String = "main"): Boolean {
+        return collectJavaSourceDirs(project, sourceSetName).any { dir ->
+            dir.isDirectory && dir.walkTopDown().any { it.isFile && it.name.endsWith(".java") }
+        }
+    }
+
     fun analysisConfigurations(project: Project): List<Configuration> {
         val candidates = try {
             project.configurations.filter { configuration ->
