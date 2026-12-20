@@ -122,7 +122,7 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
-                task.onlyIf { annotatorExtension.enabled.get() }
+                task.onlyIf { annotatorExtension.enabled.get() && hasJavaSources(project) }
                 task.outputs.upToDateWhen { false }
             },
         )
@@ -143,13 +143,23 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
-                task.onlyIf { annotatorExtension.enabled.get() }
+                task.onlyIf { annotatorExtension.enabled.get() && hasJavaSources(project) }
                 task.dependsOn(nullAwayAnnotate)
+                task.dependsOn(project.tasks.withType(org.gradle.api.tasks.compile.JavaCompile::class.java))
             },
         )
 
         val collectedDependencies = project.provider {
-            NullAwayDependencyCollector.collect(project)
+            NullAwayDependencyCollector.collect(
+                project = project,
+                directOnly = annotatorExtension.dependencySourceDirectOnly.get(),
+                includeCoordinates = annotatorExtension.dependencySourceIncludes.get()
+                    .mapNotNull { raw ->
+                        val parts = raw.trim().split(':').filter { it.isNotEmpty() }
+                        if (parts.size >= 2) "${parts[0]}:${parts[1]}" else null
+                    }
+                    .toSet(),
+            )
         }
         dependencySourceTask = project.tasks.register(
             "nullAwayDependencySources",
@@ -222,7 +232,10 @@ internal class NullAwayGradleSupport(
         if (annotatorExtension.libraryModels.get()) {
             libraryModelsTask?.let { modelsTask -> task.configure { it.dependsOn(modelsTask) } }
         }
-        if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
+        if (annotatorExtension.enabled.get() &&
+            hasJavaSources(project) &&
+            !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+        ) {
             sourceSnapshotTask?.let { snapshotTask -> task.configure { it.dependsOn(snapshotTask) } }
         }
         if (annotatorExtension.enabled.get() &&

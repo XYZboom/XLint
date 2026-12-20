@@ -120,8 +120,38 @@ class XLintGradlePlugin : Plugin<Project> {
             }
             if (extension.dependsOnCompile.get()) {
                 xlintCheck.configure(org.gradle.api.Action { task ->
-                    for ((owner, sourceSet) in analysisSourceSets) {
-                        task.dependsOn(owner.tasks.named(sourceSet.classesTaskName))
+                    if (AndroidSourceSetSupport.isAndroidProject(project)) {
+                        val taskNames = project.tasks.names
+                        val variants = LinkedHashSet<String>()
+                        for (name in taskNames) {
+                            if (!name.startsWith("compile")) continue
+                            val suffix = when {
+                                name.endsWith("DebugKotlin") -> "DebugKotlin"
+                                name.endsWith("DebugJavaWithJavac") -> "DebugJavaWithJavac"
+                                else -> continue
+                            }
+                            val variant = name.removePrefix("compile").removeSuffix(suffix)
+                            if (variant.contains("UnitTest") || variant.contains("AndroidTest")) continue
+                            variants.add(variant)
+                        }
+                        val chosen = variants.firstOrNull { it.contains("Default") }
+                            ?: variants.firstOrNull { it.isEmpty() }
+                            ?: variants.sorted().firstOrNull()
+                        if (chosen != null) {
+                            val wanted = listOf(
+                                "compile${chosen}DebugJavaWithJavac",
+                                "compile${chosen}DebugKotlin",
+                                "dataBindingGenBaseClasses${chosen}Debug",
+                                "generate${chosen}DebugRFile",
+                            ).filter { it in taskNames }
+                            if (wanted.isNotEmpty()) {
+                                task.dependsOn(wanted.map { project.tasks.named(it) })
+                            }
+                        }
+                    } else {
+                        for ((owner, sourceSet) in analysisSourceSets) {
+                            task.dependsOn(owner.tasks.named(sourceSet.classesTaskName))
+                        }
                     }
                 })
             }
@@ -332,6 +362,9 @@ class XLintGradlePlugin : Plugin<Project> {
         project: Project,
         extension: XLintExtension,
     ): List<Pair<Project, org.gradle.api.tasks.SourceSet>> {
+        if (AndroidSourceSetSupport.isAndroidProject(project)) {
+            return emptyList()
+        }
         val sourceSetName = extension.sourceSet.get()
         val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
         if (sourceSets != null) {
@@ -360,6 +393,17 @@ class XLintGradlePlugin : Plugin<Project> {
         project: Project,
         extension: XLintExtension,
     ): AnalysisInputs {
+        if (AndroidSourceSetSupport.isAndroidProject(project)) {
+            val aarOutDir = project.layout.buildDirectory.file("xlint/aar-classes").get().asFile
+            val androidInputs = AndroidSourceSetSupport.collectInputs(
+                project,
+                extension.sourceSet.get(),
+                aarOutDir,
+            )
+            if (androidInputs != null && androidInputs.sourceDirs.isNotEmpty()) {
+                return AnalysisInputs(androidInputs.sourceDirs, androidInputs.classpath)
+            }
+        }
         val sourceSets = collectAnalysisSourceSets(project, extension)
         val sourceDirs = LinkedHashSet<File>()
         val classpath = LinkedHashSet<File>()
@@ -367,18 +411,7 @@ class XLintGradlePlugin : Plugin<Project> {
             sourceDirs.addAll(collectSourceDirs(owner, sourceSet))
             classpath.addAll(sourceSet.compileClasspath.files)
             classpath.addAll(sourceSet.runtimeClasspath.files)
-        }
-        if (sourceDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(project)) {
-            val aarOutDir = project.layout.buildDirectory.file("xlint/aar-classes").get().asFile
-            val androidInputs = AndroidSourceSetSupport.collectInputs(
-                project,
-                extension.sourceSet.get(),
-                aarOutDir,
-            )
-            if (androidInputs != null) {
-                sourceDirs.addAll(androidInputs.sourceDirs)
-                classpath.addAll(androidInputs.classpath)
-            }
+            classpath.addAll(sourceSet.output.classesDirs.files)
         }
         return AnalysisInputs(sourceDirs.toList(), classpath.toList())
     }

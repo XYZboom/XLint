@@ -57,11 +57,50 @@ internal object AndroidSourceSetSupport {
 
         val configurations = analysisConfigurations(project)
         val classpath = LinkedHashSet<File>()
-        val bootClasspath = invokeNoArg(androidExtension, "getBootClasspath")
-        if (bootClasspath is Iterable<*>) {
-            bootClasspath.filterIsInstance<File>()
-                .filter { it.exists() }
+        // AGP 8 exposes getBootClasspath() directly on the extension, while
+        // AGP 9 moved it to android.getSdkComponents().getBootClasspath().
+        filesFromValue(invokeNoArg(androidExtension, "getBootClasspath"), classpath)
+        val sdkComponents = invokeNoArg(androidExtension, "getSdkComponents")
+        if (sdkComponents != null) {
+            filesFromValue(invokeNoArg(sdkComponents, "getBootClasspath"), classpath)
+        }
+        // Last-resort fallback for AGP versions where the boot classpath
+        // provider is unavailable: resolve platforms/android-<compileSdk>/android.jar.
+        if (classpath.none { it.name == "android.jar" }) {
+            resolveAndroidJar(project)?.let(classpath::add)
+        }
+        // Generated R class jar is part of Android's compile model but not
+        // always exposed through the resolvable compile/runtime configurations.
+        val buildDir = project.layout.buildDirectory.get().asFile
+        if (buildDir.isDirectory) {
+            buildDir.walkTopDown().maxDepth(7)
+                .filter { it.isFile && it.name == "R.jar" }
                 .forEach(classpath::add)
+            // Compiled classes include ViewBinding, AIDL, Dagger/Hilt, KSP/KAPT,
+            // and other generated code produced by the module compilation.
+            val javacRoot = File(buildDir, "intermediates/javac")
+            if (javacRoot.isDirectory) {
+                javacRoot.walkTopDown().maxDepth(4)
+                    .filter { it.isDirectory && it.name == "classes" }
+                    .forEach(classpath::add)
+            }
+            val kotlinClassesRoot = File(buildDir, "tmp/kotlin-classes")
+            if (kotlinClassesRoot.isDirectory) {
+                kotlinClassesRoot.listFiles()?.filter { it.isDirectory }?.forEach(classpath::add)
+            }
+            for (intermediate in listOf(
+                "compile_library_classes_jar",
+                "compile_app_classes_jar",
+                "runtime_library_classes_jar",
+                "runtime_app_classes_jar",
+            )) {
+                val root = File(buildDir, "intermediates/$intermediate")
+                if (root.isDirectory) {
+                    root.walkTopDown().maxDepth(5)
+                        .filter { it.isFile && it.name == "classes.jar" }
+                        .forEach(classpath::add)
+                }
+            }
         }
         if (classpath.none { it.name == "android.jar" }) {
             resolveAndroidJar(project)?.let(classpath::add)

@@ -30,8 +30,9 @@ import java.util.zip.ZipFile
  * - the bundled JSpecify JDK models resource (`jspecify-jdk.astubx`) shipped by
  *   `com.uber.nullaway:nullaway`;
  * - `LibraryModelsHandler.DefaultLibraryModels`;
- * - declaration nullability annotations in Android SDK stub JARs
- *   (`android.annotation.Nullable` / `NonNull` and `Recently*` variants);
+ * - declaration nullability annotations in Android SDK stub JARs and
+ *   dependency JARs (`@Nullable` / `@NonNull` annotations, including
+ *   Android/AndroidX/JetBrains variants);
  * - a small exact-subject table for proven hot APIs that are unannotated in
  *   those SDK/JDK artifacts.
  *
@@ -152,14 +153,14 @@ object NullAwayLibraryModelsConverter {
             )
         }
         val lookupFiles = lookupClasspath.filter { it.isFile }.sortedBy { it.absolutePath }
-        val androidJars = lookupFiles.filter { it.name == "android.jar" }
+        val annotationJars = lookupFiles
         try {
             val result = convert(
                 includeJSpecifyJdk = includeJSpecifyJdk,
                 includeDefaultLibraryModels = includeDefaultLibraryModels,
                 jdkAstubx = jdkAstubxFile?.inputStream(),
                 classLoader = lookupLoader ?: preferredClassLoader(),
-                androidJars = androidJars,
+                androidJars = annotationJars,
                 includeCuratedModels = includeCuratedModels,
             )
             output.parentFile?.mkdirs()
@@ -642,6 +643,97 @@ object NullAwayLibraryModelsConverter {
                 Fact(owner, fieldRef.name, descriptor, "field", "field", null, "nullable")
             )
         }
+        if (models.nullMarkedClasses.isNotEmpty()) {
+            expandDefaultNullMarkedClasses(models, index, facts)
+        }
+    }
+
+    private fun expandDefaultNullMarkedClasses(
+        models: DefaultLibraryModelsSnapshot,
+        index: ClasspathIndex,
+        facts: FactCollector,
+    ) {
+        val classNullableTypeVariables = resolveClassNullableTypeVariables(
+            models.classNullableTypeVariables,
+            index,
+        )
+        val methodNullableTypeVariables = resolveDefaultMethodNullableTypeVariables(
+            models.methodNullableTypeVariables,
+            index,
+        )
+        for (className in models.nullMarkedClasses) {
+            val owner = index.resolveClass(className) ?: continue
+            val classTypeVariables = classNullableTypeVariables[owner].orEmpty()
+            for (method in index.methods(owner)) {
+                if (method.name == "<clinit>" || method.name == "<init>" || method.isSynthetic) continue
+                val close = method.descriptor.indexOf(')')
+                if (close < 0) continue
+                val nullableTypeVariables =
+                    classTypeVariables +
+                        methodNullableTypeVariables[owner to method.descriptor].orEmpty()
+                val topLevelTypeVariables = methodTopLevelTypeVariables(method.signature)
+                val returnDescriptor = method.descriptor.substringAfter(')')
+                if (isReferenceDescriptor(returnDescriptor) &&
+                    topLevelTypeVariables[-1] !in nullableTypeVariables
+                ) {
+                    facts.record(
+                        methodFact(owner, method.name, method.descriptor, "return", null, "nonNull")
+                    )
+                }
+                val parameters = method.parameterDescriptors()
+                for ((position, descriptor) in parameters.withIndex()) {
+                    if (isReferenceDescriptor(descriptor) &&
+                        topLevelTypeVariables[position] !in nullableTypeVariables
+                    ) {
+                        facts.record(
+                            methodFact(owner, method.name, method.descriptor, "parameter", position, "nonNull")
+                        )
+                    }
+                }
+            }
+            for ((fieldName, field) in index.fields(owner)) {
+                if (!isReferenceDescriptor(field.descriptor)) continue
+                val fieldTypeVariable = typeTopLevelVariable(field.signature)
+                if (fieldTypeVariable != null && fieldTypeVariable in classTypeVariables) continue
+                facts.record(
+                    Fact(owner, fieldName, field.descriptor, "field", "field", null, "nonNull")
+                )
+            }
+        }
+    }
+
+    private fun resolveDefaultMethodNullableTypeVariables(
+        entries: List<Pair<RawMethodRef, Int>>,
+        index: ClasspathIndex,
+    ): Map<Pair<String, String>, Set<String>> {
+        val result = LinkedHashMap<Pair<String, String>, MutableSet<String>>()
+        for ((methodRef, typeVariableIndex) in entries) {
+            val owner = index.resolveClass(methodRef.owner) ?: continue
+            val parsed = parseDefaultMethodSignature(methodRef.fullMethodSig) ?: continue
+            val parameterDescriptors = ArrayList<String>()
+            var validParameters = true
+            for (type in parsed.parameterTypes) {
+                val descriptor = descriptorFor(type, parsed.typeVariables, index)
+                if (descriptor == null) {
+                    validParameters = false
+                    break
+                }
+                parameterDescriptors.add(descriptor)
+            }
+            if (!validParameters) continue
+            val candidates = index.methods(owner).filter { method ->
+                method.name == methodRef.name &&
+                    parameterDescriptors.size == parameterCount(method.descriptor) &&
+                    method.descriptor.substring(1, method.descriptor.indexOf(')')) ==
+                    parameterDescriptors.joinToString("")
+            }
+            val resolved = candidates.filter { !it.isBridge }.singleOrNull()
+                ?: candidates.singleOrNull()
+                ?: continue
+            val variableName = parsed.typeVariables.toList().getOrNull(typeVariableIndex) ?: continue
+            result.getOrPut(owner to resolved.descriptor) { LinkedHashSet() }.add(variableName)
+        }
+        return result
     }
 
     // ---------------------------------------------------------------------
@@ -869,6 +961,9 @@ object NullAwayLibraryModelsConverter {
         val explicitlyNullableParameters: List<Pair<RawMethodRef, Int>>,
         val nonNullParameters: List<Pair<RawMethodRef, Int>>,
         val nullableFields: List<RawFieldRef>,
+        val nullMarkedClasses: List<String> = emptyList(),
+        val classNullableTypeVariables: Map<String, Set<Int>> = emptyMap(),
+        val methodNullableTypeVariables: List<Pair<RawMethodRef, Int>> = emptyList(),
     )
 
     private data class RawMethodRef(
@@ -898,22 +993,49 @@ object NullAwayLibraryModelsConverter {
             val models = constructor.newInstance(config)
 
             fun method(name: String): Method = modelsClass.getMethod(name).apply { isAccessible = true }
+            fun optionalMethod(name: String): Method? = try {
+                method(name)
+            } catch (_: NoSuchMethodException) {
+                null
+            }
+            fun stringSet(name: String): List<String> {
+                val value = optionalMethod(name)?.invoke(models) ?: return emptyList()
+                return (value as? Iterable<*>)?.mapNotNull { it as? String } ?: emptyList()
+            }
+            fun stringMultimap(name: String): Map<String, Set<Int>> {
+                val value = optionalMethod(name)?.invoke(models) ?: return emptyMap()
+                val result = LinkedHashMap<String, MutableSet<Int>>()
+                for ((key, index) in multimapEntries(value)) {
+                    val owner = key as? String ?: continue
+                    val position = index as? Int ?: continue
+                    result.getOrPut(owner) { LinkedHashSet() }.add(position)
+                }
+                return result
+            }
             fun methodRefs(name: String): List<RawMethodRef> {
-                val result = method(name).invoke(models) as? Iterable<*> ?: return emptyList()
+                val result = optionalMethod(name)?.invoke(models) as? Iterable<*> ?: return emptyList()
                 return result.mapNotNull { raw ->
                     raw?.let { readMethodRef(it) }
                 }
             }
             fun methodParameters(name: String): List<Pair<RawMethodRef, Int>> {
-                val value = method(name).invoke(models) ?: return emptyList()
+                val value = optionalMethod(name)?.invoke(models) ?: return emptyList()
                 return multimapEntries(value).mapNotNull { (key, index) ->
                     val ref = readMethodRef(key) ?: return@mapNotNull null
                     val parameterIndex = index as? Int ?: return@mapNotNull null
                     ref to parameterIndex
                 }
             }
+            fun methodTypeVariables(name: String): List<Pair<RawMethodRef, Int>> {
+                val value = optionalMethod(name)?.invoke(models) ?: return emptyList()
+                return multimapEntries(value).mapNotNull { (key, index) ->
+                    val ref = readMethodRef(key) ?: return@mapNotNull null
+                    val position = index as? Int ?: return@mapNotNull null
+                    ref to position
+                }
+            }
             fun fieldRefs(name: String): List<RawFieldRef> {
-                val result = method(name).invoke(models) as? Iterable<*> ?: return emptyList()
+                val result = optionalMethod(name)?.invoke(models) as? Iterable<*> ?: return emptyList()
                 return result.mapNotNull { raw ->
                     raw?.let { readFieldRef(it) }
                 }
@@ -924,6 +1046,9 @@ object NullAwayLibraryModelsConverter {
                 explicitlyNullableParameters = methodParameters("explicitlyNullableParameters"),
                 nonNullParameters = methodParameters("nonNullParameters"),
                 nullableFields = fieldRefs("nullableFields"),
+                nullMarkedClasses = stringSet("nullMarkedClasses"),
+                classNullableTypeVariables = stringMultimap("typeVariablesWithNullableUpperBounds"),
+                methodNullableTypeVariables = methodTypeVariables("methodTypeVariablesWithNullableUpperBounds"),
             )
         } catch (e: LinkageError) {
             System.err.println(

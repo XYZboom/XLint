@@ -49,7 +49,7 @@ import java.util.zip.ZipInputStream
  * annotated output, and returning nullability facts.
  */
 object JarInferQueryService : XapServer {
-    private const val CACHE_FORMAT_VERSION = "xlint-jar-infer-service:xap-1"
+    private const val CACHE_FORMAT_VERSION = "xlint-jar-infer-service:xap-2"
 
     private lateinit var cacheDir: Path
     private var packageFilter: String = ""
@@ -165,7 +165,7 @@ object JarInferQueryService : XapServer {
                         internalPackage(packageFilter),
                         output.toString(),
                         true,
-                        false,
+                        true,
                         false,
                         false,
                         false,

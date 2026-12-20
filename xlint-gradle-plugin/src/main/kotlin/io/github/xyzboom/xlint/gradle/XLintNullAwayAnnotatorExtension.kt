@@ -4,6 +4,7 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.model.ObjectFactory
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import javax.inject.Inject
 
@@ -101,6 +102,23 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
      */
     val dependencySourceAnalysis: Property<Boolean> =
         objects.property(Boolean::class.java).convention(true)
+
+    /**
+     * Restrict [dependencySourceAnalysis] to direct external module
+     * dependencies of each project; transitive dependencies are not analyzed
+     * as separate source targets (default: true). Use
+     * [dependencySourceIncludes] to opt specific transitive dependencies back
+     * in.
+     */
+    val dependencySourceDirectOnly: Property<Boolean> =
+        objects.property(Boolean::class.java).convention(true)
+
+    /**
+     * Extra transitive dependencies (Maven `group:module` coordinates) to
+     * analyze from sources when [dependencySourceDirectOnly] is enabled.
+     */
+    val dependencySourceIncludes: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
 
     /** Output directory for dependency source snapshots. */
     val dependencySourceSnapshotDir: DirectoryProperty = objects.directoryProperty()

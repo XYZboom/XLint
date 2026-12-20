@@ -131,9 +131,15 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                 .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
             val fingerprint = fingerprint(coordinate, compileFiles, converterFingerprint)
+            val legacyFingerprint = legacyFingerprint(coordinate, sourceJar, compileFiles, converterFingerprint)
             val target = File(outputRoot, safeName(coordinate) + ".json")
             if (useCache.get()) {
                 val cached = cache.lookup(identity, fingerprint)
+                    ?: cache.migrateLegacy(identity, fingerprint, legacyFingerprint)?.also {
+                        logger.lifecycle(
+                            "Migrated legacy NullAway dependency source cache for $coordinate"
+                        )
+                    }
                 if (cached != null) {
                     Files.copy(cached, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                     logger.lifecycle(
@@ -193,6 +199,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         if (packages.isEmpty() && File(staging, "src/main/java").walkTopDown().none { it.isFile && it.name.endsWith(".java") }) {
             throw GradleException("source JAR contains no Java source files")
         }
+        generateAndroidRStubs(sourceJar, coordinate, File(staging, "src/main/java"))
         val annotatedPackages = packages.sorted().joinToString(",").ifEmpty { "*" }
         writeHarness(staging, compileFiles, annotatedPackages, coordinate)
 
@@ -319,6 +326,68 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         false
     }
 
+    private fun generateAndroidRStubs(sourceJar: File, coordinate: String, sourceRoot: File) {
+        val parts = coordinate.split(':')
+        val artifact = parts.getOrNull(1) ?: return
+        val version = parts.getOrNull(2) ?: return
+        val versionDir = sourceJar.absoluteFile.parentFile?.parentFile ?: return
+        val aar = versionDir.walkTopDown().maxDepth(2)
+            .firstOrNull { it.isFile && it.name == "$artifact-$version.aar" }
+            ?: return
+        val rTxt = ZipFile(aar).use { zip ->
+            val entry = zip.getEntry("R.txt") ?: return@use null
+            zip.getInputStream(entry).bufferedReader().use { it.readText() }
+        } ?: return
+
+        val packages = LinkedHashSet<String>()
+        sourceRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.forEach { file ->
+            val text = file.readText()
+            Regex("""import\s+([A-Za-z0-9_.]+)\.R\s*;""").findAll(text).forEach {
+                packages.add(it.groupValues[1])
+            }
+        }
+        if (packages.isEmpty()) return
+
+        val types = linkedMapOf<String, MutableList<Pair<String, Boolean>>>()
+        for (line in rTxt.lineSequence()) {
+            val text = line.trim()
+            val array = Regex("""^int\[\]\s+(\w+)\s+(\w+)\b""").find(text)
+            if (array != null) {
+                types.getOrPut(array.groupValues[1]) { mutableListOf() }
+                    .add(array.groupValues[2] to true)
+                continue
+            }
+            val scalar = Regex("""^int\s+(\w+)\s+(\w+)\b""").find(text)
+            if (scalar != null) {
+                types.getOrPut(scalar.groupValues[1]) { mutableListOf() }
+                    .add(scalar.groupValues[2] to false)
+            }
+        }
+
+        for (pkg in packages) {
+            val packageDir = sourceRoot.resolve(pkg.replace('.', '/'))
+            val rFile = packageDir.resolve("R.java")
+            if (rFile.isFile) continue
+            Files.createDirectories(packageDir.toPath())
+            val body = buildString {
+                appendLine("package $pkg;")
+                appendLine("@SuppressWarnings(\"unused\")")
+                appendLine("public final class R {")
+                for ((type, fields) in types) {
+                    appendLine("    public static final class $type {")
+                    for ((name, isArray) in fields.distinctBy { it.first }) {
+                        val value = if (isArray) "{}" else "0"
+                        val fieldType = if (isArray) "int[]" else "int"
+                        appendLine("        public static final $fieldType $name = $value;")
+                    }
+                    appendLine("    }")
+                }
+                appendLine("}")
+            }
+            Files.writeString(rFile.toPath(), body)
+        }
+    }
+
     private fun unpackJavaSources(sourceJar: File, sourceRoot: File, packages: MutableSet<String>) {
         val root = sourceRoot.toPath().toAbsolutePath().normalize()
         ZipFile(sourceJar).use { zip ->
@@ -355,6 +424,62 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             sourceKind = "maven-source-jar",
             source = coordinate,
         )
+    }
+
+    private fun legacyFingerprint(
+        coordinate: String,
+        sourceJar: File,
+        compileFiles: List<File>,
+        converterFingerprint: String,
+    ): List<String> {
+        val oldConfig = listOf(
+            coordinate,
+            sourceJar.absolutePath,
+            nullAwayVersion.get(),
+            errorProneVersion.get(),
+            annotatorVersion.get(),
+            nullableAnnotation.get(),
+            initializer.get(),
+            suppressRemainingAnnotation.get(),
+            languageLevel.get(),
+            gradleExecutable.get(),
+            "4.4.0",
+        ).joinToString("\u0000")
+        val oldClasspath = compileFiles.joinToString("\u0000") { "${it.absolutePath}:${it.length()}" }
+        val jdk = System.getProperty("java.version") ?: "unknown"
+        val old7 = listOf(
+            "0.1",
+            nullAwayVersion.get(),
+            annotatorVersion.get(),
+            errorProneVersion.get(),
+            jdk,
+            NullAwaySourceCache.sha256Hex(oldConfig),
+            NullAwaySourceCache.sha256Hex(oldClasspath),
+        ).joinToString("\u0000")
+        val intermediateConfig = listOf(
+            coordinate,
+            sourceJar.absolutePath,
+            nullAwayVersion.get(),
+            errorProneVersion.get(),
+            annotatorVersion.get(),
+            nullableAnnotation.get(),
+            initializer.get(),
+            suppressRemainingAnnotation.get(),
+            languageLevel.get(),
+            gradleExecutable.get(),
+            "4.4.0",
+            oldClasspath,
+            converterFingerprint,
+        ).joinToString("\u0000")
+        val intermediate6 = listOf(
+            "0.1",
+            nullAwayVersion.get(),
+            annotatorVersion.get(),
+            errorProneVersion.get(),
+            jdk,
+            NullAwaySourceCache.sha256Hex(intermediateConfig),
+        ).joinToString("\u0000")
+        return listOf(old7, intermediate6).distinct()
     }
 
     private fun fingerprint(

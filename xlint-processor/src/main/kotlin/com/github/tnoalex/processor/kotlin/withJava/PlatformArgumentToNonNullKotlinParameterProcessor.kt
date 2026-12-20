@@ -47,13 +47,13 @@ class PlatformArgumentToNonNullKotlinParameterProcessor : IJavaProcessor {
                 if (argument is PsiLiteralExpression || argument is PsiNewExpression || argument is PsiArrayInitializerExpression) continue
                 val type = argument.type ?: continue
                 if (type is PsiPrimitiveType || type is PsiArrayType) continue
+                val inferred = context.nullabilityOf(argument)
+                if (inferred == JavaNullability.NONNULL) continue
                 val resolvedValue: PsiElement? = when (argument) {
                     is PsiReferenceExpression -> argument.resolve()
                     is PsiMethodCallExpression -> argument.methodExpression.resolve()
                     else -> null
                 }
-                val inferred = context.nullabilityOf(resolvedValue)
-                if (inferred == JavaNullability.NONNULL) continue
                 val resolvedOwner = resolvedValue as? PsiModifierListOwner
                 if (inferred == JavaNullability.UNKNOWN && resolvedOwner?.modifierList?.annotations?.any { annotation ->
                         val name = annotation.qualifiedName.orEmpty()

@@ -9,6 +9,7 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.nullabilityOf
+import io.github.xyzboom.xlint.analysis.nullabilityOfJavaOverride
 import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
@@ -109,7 +110,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             element: Element,
             javaType: KaType,
         ): Boolean {
-            return when (context.nullabilityOf(javaFunction, element)) {
+            return when (context.nullabilityOfJavaOverride(javaFunction, element)) {
                 JavaNullability.NULLABLE -> true
                 JavaNullability.NONNULL -> false
                 JavaNullability.UNKNOWN ->

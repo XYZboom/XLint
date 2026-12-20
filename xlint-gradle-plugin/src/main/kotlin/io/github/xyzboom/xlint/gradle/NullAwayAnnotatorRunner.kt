@@ -71,6 +71,7 @@ internal object NullAwayAnnotatorRunner {
             initializer,
             "-sre",
             suppressRemainingAnnotation,
+            "-rboserr",
             "-ll",
             languageLevel,
         )

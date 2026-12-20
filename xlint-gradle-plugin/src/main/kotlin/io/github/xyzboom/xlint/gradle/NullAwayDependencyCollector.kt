@@ -29,20 +29,41 @@ internal data class CollectedDependencySources(
  * project dependencies whose nullability facts should be inferred.
  */
 internal object NullAwayDependencyCollector {
-    fun collect(project: Project): CollectedDependencySources {
+    fun collect(
+        project: Project,
+        directOnly: Boolean = false,
+        includeCoordinates: Set<String> = emptySet(),
+    ): CollectedDependencySources {
         val components = LinkedHashMap<String, ComponentIdentifier>()
         val dependencyClasspaths = LinkedHashMap<String, MutableSet<File>>()
 
-        for (candidate in project.allprojects) {
+        for (candidate in listOf(project)) {
             val compileOnlyKeys = compileOnlyKeys(candidate)
             val configurations = candidate.configurations.filter { configuration ->
-                configuration.name == "compileClasspath" || configuration.name == "runtimeClasspath"
+                val name = configuration.name
+                val isClasspath = name == "compileClasspath" || name == "runtimeClasspath" ||
+                    name.endsWith("CompileClasspath") || name.endsWith("RuntimeClasspath")
+                isClasspath && !name.contains("test", ignoreCase = true)
             }
             for (configuration in configurations) {
                 val graph = resolveGraph(configuration) ?: continue
                 val excludedKeys = if (configuration.name == "compileClasspath") compileOnlyKeys else emptySet()
-                val reachableModules = graph.reachableModules(excludedKeys)
-                for (componentId in reachableModules) {
+                val modules = if (directOnly) {
+                    val selected = LinkedHashSet<ComponentIdentifier>()
+                    selected.addAll(graph.directModules(excludedKeys))
+                    if (includeCoordinates.isNotEmpty()) {
+                        selected.addAll(
+                            graph.reachableModules(excludedKeys).filter { dependency ->
+                                val module = dependency as? ModuleComponentIdentifier ?: return@filter false
+                                "${module.group}:${module.module}" in includeCoordinates
+                            }
+                        )
+                    }
+                    selected
+                } else {
+                    graph.reachableModules(excludedKeys)
+                }
+                for (componentId in modules) {
                     val moduleId = componentId as? ModuleComponentIdentifier ?: continue
                     val coordinate = "${moduleId.group}:${moduleId.module}:${moduleId.version}"
                     components.putIfAbsent(coordinate, componentId)
@@ -62,8 +83,15 @@ internal object NullAwayDependencyCollector {
                 binaryEntries += coordinate
             }
         }
+        val platformClasspath = AndroidSourceSetSupport.resolveAndroidJar(project)
+            ?.let { listOf(it) }
+            .orEmpty()
         val classpaths = dependencyClasspaths.mapValues { (_, files) ->
-            files.filter { it.isFile }.sortedBy { it.absolutePath }.toList()
+            (files + platformClasspath)
+                .filter { it.isFile }
+                .distinctBy { it.absolutePath }
+                .sortedBy { it.absolutePath }
+                .toList()
         }
         return CollectedDependencySources(
             sourceEntries = sourceEntries,
@@ -78,6 +106,15 @@ internal object NullAwayDependencyCollector {
         val directDependencies: Map<ComponentIdentifier, Set<ComponentIdentifier>>,
         val artifactFiles: Map<ComponentIdentifier, Set<File>>,
     ) {
+        fun directModules(excludedKeys: Set<String>): Set<ComponentIdentifier> {
+            val result = LinkedHashSet<ComponentIdentifier>()
+            for (dependency in directDependencies[rootId].orEmpty()) {
+                if (isExcluded(dependency, excludedKeys)) continue
+                if (dependency is ModuleComponentIdentifier) result.add(dependency)
+            }
+            return result
+        }
+
         fun reachableModules(excludedKeys: Set<String>): Set<ComponentIdentifier> {
             val result = LinkedHashSet<ComponentIdentifier>()
             val visited = LinkedHashSet<ComponentIdentifier>()
