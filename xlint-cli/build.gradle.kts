@@ -43,6 +43,9 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.10.1")
     testImplementation(project(":xlint-issues"))
     testImplementation(project(":xlint-processor"))
+    testImplementation(project(":xlint-nullability-tools"))
+    testImplementation("org.jspecify:jspecify:1.0.1")
+    testImplementation("org.ow2.asm:asm:9.11.1")
 
     testGeneratorClasspath(project(":xlint-test-generator"))
     intellijRegistryResources("com.jetbrains.intellij.platform:util:241.19416.19") {

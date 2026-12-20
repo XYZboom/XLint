@@ -1,6 +1,7 @@
 import java.time.ZonedDateTime
 
 dependencies {
+    implementation("org.ow2.asm:asm:9.11.1")
     api(project(":xlint-nullability-model"))
     api("org.jgrapht:jgrapht-core:1.5.2")
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.20")

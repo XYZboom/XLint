@@ -32,6 +32,7 @@ internal object NullAwayAnnotatorRunner {
         initializer: String,
         suppressRemainingAnnotation: String,
         languageLevel: String,
+        kotlinSkeletonJar: File? = null,
     ) {
         workRoot.deleteRecursively()
         workRoot.mkdirs()
@@ -78,7 +79,58 @@ internal object NullAwayAnnotatorRunner {
             spec.commandLine(commandLine)
             spec.workingDir(workRoot)
             spec.isIgnoreExitValue = false
+            if (kotlinSkeletonJar?.isFile == true && looksLikeGradleCommand(buildCommand)) {
+                prepareGradleUserHomeWithSkeleton(workRoot, kotlinSkeletonJar)?.let { gradleHome ->
+                    spec.environment("GRADLE_USER_HOME", gradleHome.absolutePath)
+                }
+            }
         }
+    }
+
+    private fun looksLikeGradleCommand(command: String): Boolean {
+        return Regex("(^|[\\s/])gradlew?(\\s|$|\\.bat)").containsMatchIn(command)
+    }
+
+    /**
+     * Build a disposable GRADLE_USER_HOME whose init script puts the Kotlin
+     * declaration skeleton on every JavaCompile classpath. Existing Gradle
+     * caches/wrapper are symlinked read-only from the real Gradle user home so
+     * the copied project can use them without touching user configuration.
+     */
+    internal fun prepareGradleUserHomeWithSkeleton(workRoot: File, skeletonJar: File): File? {
+        val realHome = System.getenv("GRADLE_USER_HOME")?.takeIf { it.isNotBlank() }
+            ?.let(::File)
+            ?: File(System.getProperty("user.home"), ".gradle")
+        if (!realHome.isDirectory) return null
+        val tempHome = File(workRoot, ".xlint-gradle-user-home")
+        val initDir = File(tempHome, "init.d")
+        initDir.mkdirs()
+        val reusable = setOf("caches", "wrapper", "jdks", "native", "kotlin-profile")
+        realHome.listFiles()?.forEach { child ->
+            if (child.name !in reusable) return@forEach
+            val link = File(tempHome, child.name)
+            if (link.exists() || Files.isSymbolicLink(link.toPath())) return@forEach
+            try {
+                Files.createSymbolicLink(link.toPath(), child.toPath())
+            } catch (_: Throwable) {
+                // If symlinks are unavailable, still allow Gradle to initialize
+                // the disposable home; the caller may fall back to normal build.
+            }
+        }
+        val initScript = File(initDir, "00-xlint-kotlin-skeleton.gradle")
+        val escaped = skeletonJar.absolutePath.replace("\\", "\\\\").replace("'", "\\'")
+        initScript.writeText(
+            """
+            gradle.projectsEvaluated {
+                gradle.rootProject.allprojects { p ->
+                    p.tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach { t ->
+                        t.classpath = p.files('$escaped') + t.classpath
+                    }
+                }
+            }
+            """.trimIndent() + "\n"
+        )
+        return tempHome
     }
 
     fun copyDirectory(source: File, target: File) {
