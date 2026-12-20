@@ -6,6 +6,9 @@ import com.github.tnoalex.processor.utils.filePath
 import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.Element
+import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
@@ -61,7 +64,12 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             for (index in kotlinParameters.indices) {
                 val kotlinType = kotlinParameters[index].returnType
                 val javaType = javaParameters[index].returnType
-                if (!kotlinType.isNullable && isNullableOrPlatform(javaType)) {
+                if (!kotlinType.isNullable && isInconsistent(
+                        javaFunction,
+                        Element.Parameter(index),
+                        javaType,
+                    )
+                ) {
                     val position = function.valueParameters[index].startPosition
                     context.reportIssue(
                         KotlinInheritJavaNullabilityInconsistencyIssue(
@@ -76,7 +84,11 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                 }
             }
             val returnTypeInconsistent =
-                !kotlinSymbol.returnType.isNullable && isNullableOrPlatform(javaFunction.returnType)
+                !kotlinSymbol.returnType.isNullable && isInconsistent(
+                    javaFunction,
+                    Element.Return,
+                    javaFunction.returnType,
+                )
             if (returnTypeInconsistent) {
                 val position = function.typeReference?.startPosition ?: function.startPosition
                 context.reportIssue(
@@ -89,6 +101,19 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                         true
                     )
                 )
+            }
+        }
+
+        private fun KaSession.isInconsistent(
+            javaFunction: KaFunctionSymbol,
+            element: Element,
+            javaType: KaType,
+        ): Boolean {
+            return when (context.nullabilityOf(javaFunction, element)) {
+                JavaNullability.NULLABLE -> true
+                JavaNullability.NONNULL -> false
+                JavaNullability.UNKNOWN ->
+                    context.javaNullability.isEmpty() && isNullableOrPlatform(javaType)
             }
         }
 
