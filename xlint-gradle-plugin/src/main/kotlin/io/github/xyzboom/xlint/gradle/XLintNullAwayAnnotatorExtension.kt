@@ -53,6 +53,16 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val nullableAnnotation: Property<String> =
         objects.property(String::class.java).convention("javax.annotation.Nullable")
 
+    /**
+     * Generate a Kotlin declaration skeleton JAR before NullAwayAnnotator runs
+     * on mixed Java/Kotlin projects (default: true).
+     */
+    val kotlinSkeleton: Property<Boolean> =
+        objects.property(Boolean::class.java).convention(true)
+
+    /** Skeleton JAR consumed by the mixed-project NullAway analysis pipeline. */
+    val kotlinSkeletonJar: RegularFileProperty = objects.fileProperty()
+
     /** Annotation class passed to Annotator as `-i`. */
     val initializer: Property<String> =
         objects.property(String::class.java).convention("com.uber.nullaway.annotations.Initializer")

@@ -16,7 +16,10 @@ import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
 import io.github.xyzboom.xlint.analysis.NullabilityBackendConfig
 import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
 import io.github.xyzboom.xlint.analysis.NullabilityBackendSpec
+import io.github.xyzboom.xlint.analysis.NullabilityFact
+import io.github.xyzboom.xlint.analysis.SnapshotFileAdapter
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
@@ -50,9 +53,27 @@ object XLintRunner {
         StdOutErrWrapper.init()
         val roots = (config.sourcePaths.ifEmpty { listOf(config.sourcePath) }).map { Path.of(it) }
         val primaryRoot = roots.first()
+        val rawClasspath = config.classpath.map { Path.of(it) }
+        val configuredFacts = loadConfiguredFacts(config)
+        val effectiveClasspath = if (configuredFacts.isEmpty()) {
+            rawClasspath
+        } else {
+            val overlay = NullabilityOverlayClasspath.prepare(
+                classpath = rawClasspath,
+                facts = configuredFacts,
+                cache = NullabilityOverlayCache(NullabilityOverlayClasspath.defaultCacheDir()),
+            )
+            if (overlay.overlaidEntries > 0) {
+                println(
+                    "XLint nullability overlay: ${overlay.overlaidEntries} classpath entries, " +
+                        "${overlay.annotationsWritten} annotations, ${overlay.cacheHits} cache hits"
+                )
+            }
+            overlay.classpath
+        }
         val compilerSpec = KotlinCompilerSpec(
             srcPath = primaryRoot,
-            classpath = config.classpath.map { Path.of(it) },
+            classpath = effectiveClasspath,
             jdkHome = config.jdkHome?.let { Path.of(it) }
                 ?: Path.of(System.getProperty("java.home")),
             apiVersion = config.apiVersion,
@@ -115,6 +136,39 @@ object XLintRunner {
         return NullabilityBackendConfig(defaultSpec, scoped)
     }
 
+    private fun loadConfiguredFacts(config: XLintRunConfig): List<NullabilityFact> {
+        val options = ArrayList<Map<String, String>>()
+        options += config.nullability.defaultBackend.options
+        options += config.nullability.scopedBackends.values.map { it.options }
+        val paths = LinkedHashSet<Path>()
+        for (optionMap in options) {
+            for (key in SNAPSHOT_OPTION_KEYS) {
+                val raw = optionMap[key]?.trim().orEmpty()
+                if (raw.isEmpty()) continue
+                if (key == "file") {
+                    paths.add(Path.of(raw))
+                } else {
+                    raw.split(File.pathSeparatorChar)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .mapTo(paths) { Path.of(it) }
+                }
+            }
+        }
+        val facts = ArrayList<NullabilityFact>()
+        for (path in paths) {
+            if (!Files.isRegularFile(path)) continue
+            try {
+                facts += SnapshotFileAdapter(mapOf("file" to path.toString()))
+                    .loadSnapshot()
+                    .facts
+            } catch (t: Throwable) {
+                System.err.println("XLint: unable to read nullability snapshot $path: ${t.message}")
+            }
+        }
+        return facts
+    }
+
     private fun defaultKotlinStdLibPath(): Path {
         val location = CharRange::class.java.protectionDomain?.codeSource?.location
             ?: error("Unable to locate kotlin-stdlib on the XLint runtime classpath")
@@ -128,4 +182,11 @@ object XLintRunner {
                     enumValues<T>().joinToString { it.name }
             )
     }
+
+    private val SNAPSHOT_OPTION_KEYS = listOf(
+        "file",
+        "libraryFiles",
+        "dependencySourceFiles",
+        "libraryModelFiles",
+    )
 }

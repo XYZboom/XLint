@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
@@ -60,6 +61,9 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:Input
     abstract val cacheFingerprint: Property<String>
 
+    @get:Internal
+    abstract val kotlinSkeletonJar: RegularFileProperty
+
     @get:Inject
     abstract val execOperations: ExecOperations
 
@@ -107,6 +111,7 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
             initializer = initializer.get(),
             suppressRemainingAnnotation = suppressRemainingAnnotation.get(),
             languageLevel = languageLevel.get(),
+            kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
         )
     }
 

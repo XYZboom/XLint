@@ -4,6 +4,7 @@ import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.TaskProvider
 import java.io.File
@@ -22,7 +23,6 @@ internal class NullAwayGradleSupport(
     private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
     private var sourceSnapshotTask: TaskProvider<NullAwaySnapshotTask>? = null
     private var dependencySourceTask: TaskProvider<NullAwayDependencySourcesTask>? = null
-
     override fun configure() {
         annotatorExtension.outputDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator")
@@ -32,6 +32,9 @@ internal class NullAwayGradleSupport(
         )
         annotatorExtension.libraryModelsSnapshotFile.convention(
             annotatorExtension.outputDir.file("library-models.json")
+        )
+        annotatorExtension.kotlinSkeletonJar.convention(
+            annotatorExtension.outputDir.file("kotlin-skeleton/skeleton.jar")
         )
         annotatorExtension.jarInferCacheDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator/jar-infer-cache")
@@ -104,6 +107,30 @@ internal class NullAwayGradleSupport(
             )
         }
 
+        val kotlinSkeleton = project.tasks.register(
+            "nullAwayKotlinSkeleton",
+            NullAwayKotlinSkeletonTask::class.java,
+            org.gradle.api.Action { task: NullAwayKotlinSkeletonTask ->
+                task.group = "verification"
+                task.description =
+                    "Generates a Kotlin declaration skeleton for mixed Java/NullAway analysis"
+                task.toolClasspath.from(xlintToolClasspath)
+                task.sourceDirs.from(project.provider { collectKotlinSkeletonSourceDirs() })
+                task.compileClasspath.from(project.provider { collectKotlinSkeletonClasspath() })
+                task.apiVersion.set(extension.apiVersion)
+                task.languageVersion.set(extension.kotlinVersion)
+                task.jvmTarget.set(extension.jvmTarget)
+                task.jdkHome.set(
+                    extension.jdkHome.orElse(project.providers.systemProperty("java.home"))
+                )
+                task.outputFile.set(annotatorExtension.kotlinSkeletonJar)
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        annotatorExtension.kotlinSkeleton.get() &&
+                        hasKotlinSources()
+                }
+            },
+        )
         val nullAwayAnnotate = project.tasks.register(
             "nullAwayAnnotate",
             NullAwayAnnotateTask::class.java,
@@ -122,6 +149,8 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
+                task.kotlinSkeletonJar.set(annotatorExtension.kotlinSkeletonJar)
+                task.dependsOn(kotlinSkeleton)
                 task.onlyIf { annotatorExtension.enabled.get() }
                 task.outputs.upToDateWhen { false }
             },
@@ -299,6 +328,65 @@ internal class NullAwayGradleSupport(
                     it.absolutePath
                 }
             }
+        }
+    }
+
+    private fun collectKotlinSkeletonSourceDirs(): List<File> {
+        val dirs = LinkedHashSet<File>()
+        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+        val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
+        if (sourceSet != null) {
+            sourceSet.java.srcDirs
+                .filter { it.exists() && it.isDirectory }
+                .forEach(dirs::add)
+            val kotlinExtension = sourceSet.extensions.findByName("kotlin")
+            if (kotlinExtension is SourceDirectorySet) {
+                kotlinExtension.srcDirs
+                    .filter { it.exists() && it.isDirectory }
+                    .forEach(dirs::add)
+            }
+            val conventional = project.file("src/${sourceSet.name}/kotlin")
+            if (conventional.isDirectory) dirs.add(conventional)
+        }
+        if (dirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(project)) {
+            val aarOutDir = project.layout.buildDirectory
+                .dir("nullaway-annotator/aar-classes")
+                .get().asFile
+            AndroidSourceSetSupport.collectInputs(project, extension.sourceSet.get(), aarOutDir)
+                ?.sourceDirs
+                ?.filter { it.exists() && it.isDirectory }
+                ?.forEach(dirs::add)
+        }
+        return dirs.toList()
+    }
+
+    private fun collectKotlinSkeletonClasspath(): List<File> {
+        val result = LinkedHashSet<File>()
+        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+        val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
+        if (sourceSet != null) {
+            sourceSet.compileClasspath.files
+                .filter { it.exists() }
+                .forEach(result::add)
+            sourceSet.runtimeClasspath.files
+                .filter { it.exists() }
+                .forEach(result::add)
+        }
+        if (result.isEmpty() && AndroidSourceSetSupport.isAndroidProject(project)) {
+            val aarOutDir = project.layout.buildDirectory
+                .dir("nullaway-annotator/aar-classes")
+                .get().asFile
+            AndroidSourceSetSupport.collectInputs(project, extension.sourceSet.get(), aarOutDir)
+                ?.classpath
+                ?.filter { it.exists() }
+                ?.forEach(result::add)
+        }
+        return result.toList()
+    }
+
+    private fun hasKotlinSources(): Boolean {
+        return collectKotlinSkeletonSourceDirs().any { dir ->
+            dir.walkTopDown().any { it.isFile && it.name.endsWith(".kt") }
         }
     }
 
