@@ -688,6 +688,97 @@ class XLintGradlePluginFunctionalTest {
         )
     }
 
+    @Test
+    fun sameModuleJavaFactsReachKotlinThroughAnnotatedBytecode() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-same-module-overlay-sample"
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        val snapshot = File(projectDir, "same-module-snapshot.json")
+        snapshot.writeText(
+            """
+            {
+              "protocolVersion": "0.1",
+              "facts": [
+                {
+                  "subject": {
+                    "language": "java", "kind": "method", "owner": "sample/JavaLib",
+                    "name": "getName", "descriptor": "()Ljava/lang/String;"
+                  },
+                  "element": {"kind": "return"},
+                  "property": "nullability", "value": "nullable"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java")
+                id("io.github.xyzboom.xlint")
+            }
+
+            repositories {
+                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+            }
+
+            xlint {
+                dependsOnCompile.set(true)
+                confidenceLevel.set("EXTREMELY_LOW")
+                nullabilityBackend.set("nullaway")
+                nullabilityBackendOptions.put("file", file("same-module-snapshot.json").absolutePath)
+                nullAwayAnnotator.enabled.set(false)
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/java/sample/JavaLib.java").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package sample;
+
+                public class JavaLib {
+                    public String getName() { return "fixture"; }
+                }
+                """.trimIndent()
+            )
+        }
+        File(projectDir, "src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                import sample.JavaLib
+
+                fun read(lib: JavaLib): String = lib.name!!
+                """.trimIndent()
+            )
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withEnvironment(
+                System.getenv() + mapOf(
+                    "XLINT_OVERLAY_CACHE_DIR" to File(projectDir, "overlay-cache").absolutePath
+                )
+            )
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Nullable Type"),
+            "same-module Java bytecode facts should reach KAA; output:\n${result.output}",
+        )
+        assertTrue(
+            !result.output.contains("Non-Null Assertion On Platform Type"),
+            "same-module Java source must not shadow the annotated bytecode; output:\n${result.output}",
+        )
+    }
+
     private fun publishRunnerRepo(projectDir: File): File {
         val runnerShadowJar = System.getProperty("xlint.runner.shadowJar")
             ?: error("xlint.runner.shadowJar system property is missing")

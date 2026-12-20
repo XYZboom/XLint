@@ -7,6 +7,8 @@ import java.nio.file.Path
 
 interface ICompilerEnvContext {
     fun runAnalyze(action: KaSession.() -> Unit)
+    fun runKotlinAnalyze(action: KaSession.() -> Unit) = runAnalyze(action)
+    fun runJavaAnalyze(action: KaSession.() -> Unit) = runAnalyze(action)
     val ktSourceFiles: Collection<KtFile>
     val javaSourceFiles: Collection<PsiJavaFile>
 

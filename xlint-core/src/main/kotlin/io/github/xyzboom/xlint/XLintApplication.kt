@@ -8,6 +8,7 @@ import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import io.github.xyzboom.xlint.config.loadConfig
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
+import io.github.xyzboom.xlint.processor.IProcessor
 import io.github.xyzboom.xlint.processor.IProcessorProvider
 import com.intellij.psi.PsiFile
 import java.nio.file.Files
@@ -33,10 +34,16 @@ class XLintApplication private constructor(
 
     fun run(): XLintContext {
         var result: XLintContext? = null
-        compilerEnvContext.runAnalyze {
+        var processors: List<IProcessor> = emptyList()
+        var includedFilePaths: Set<Path> = emptySet()
+        var hooksStarted = false
+        var hooksFinished = false
+
+        compilerEnvContext.runKotlinAnalyze {
             val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
+            result = context
             val providers = ServiceLoader.load(IProcessorProvider::class.java)
-            val processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
+            processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
                 providers.flatMap { it.getProcessorFromNames(analyzerSpec.debugSpec.disableAnyElse) }
             } else {
                 providers.flatMap { it.getAllProcessors() }
@@ -48,7 +55,7 @@ class XLintApplication private constructor(
                 processor.configure(config)
             }
 
-            val includedFilePaths = resolveIncludedFilePaths(
+            includedFilePaths = resolveIncludedFilePaths(
                 analyzerSpec.includeFiles,
                 analyzerSpec.kotlinCompilerSpec?.srcPath,
             )
@@ -56,23 +63,58 @@ class XLintApplication private constructor(
                 for (processor in processors) {
                     processor.onBeforeProcess()
                 }
+                hooksStarted = true
                 for (ktSource in compilerEnvContext.ktSourceFiles) {
                     if (!ktSource.isIncludedInAnalysis(includedFilePaths)) continue
                     for (processor in processors.asSequence().filterIsInstance<IKotlinProcessor>()) {
                         processor.process(ktSource)
                     }
                 }
-                for (javaSource in compilerEnvContext.javaSourceFiles) {
-                    if (!javaSource.isIncludedInAnalysis(includedFilePaths)) continue
-                    for (processor in processors.asSequence().filterIsInstance<IJavaProcessor>()) {
-                        processor.process(javaSource)
+                if (compilerEnvContext.javaSourceFiles.isEmpty()) {
+                    for (processor in processors) {
+                        processor.onAfterProcess()
                     }
-                }
-                for (processor in processors) {
-                    processor.onAfterProcess()
+                    hooksFinished = true
                 }
             }
-            result = context
+        }
+
+        if (!hooksFinished && compilerEnvContext.javaSourceFiles.isNotEmpty()) {
+            compilerEnvContext.runJavaAnalyze {
+                val context = result ?: error("XLintContext was not created")
+                context.session = this
+                with(context) {
+                    for (javaSource in compilerEnvContext.javaSourceFiles) {
+                        if (!javaSource.isIncludedInAnalysis(includedFilePaths)) continue
+                        for (processor in processors.asSequence().filterIsInstance<IJavaProcessor>()) {
+                            processor.process(javaSource)
+                        }
+                    }
+                    for (processor in processors) {
+                        processor.onAfterProcess()
+                    }
+                }
+                hooksFinished = true
+            }
+        }
+        if (!hooksStarted) {
+            // No Kotlin or Java files were processed; still run lifecycle hooks once.
+            compilerEnvContext.runAnalyze {
+                val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
+                result = context
+                val providers = ServiceLoader.load(IProcessorProvider::class.java)
+                processors = if (analyzerSpec.debugSpec.disableAnyElse.isNotEmpty()) {
+                    providers.flatMap { it.getProcessorFromNames(analyzerSpec.debugSpec.disableAnyElse) }
+                } else {
+                    providers.flatMap { it.getAllProcessors() }
+                }
+                val config = loadConfig(analyzerSpec.extendRulePath)
+                for (processor in processors) processor.configure(config)
+                with(context) {
+                    processors.forEach { it.onBeforeProcess() }
+                    processors.forEach { it.onAfterProcess() }
+                }
+            }
         }
         return result!!
     }
