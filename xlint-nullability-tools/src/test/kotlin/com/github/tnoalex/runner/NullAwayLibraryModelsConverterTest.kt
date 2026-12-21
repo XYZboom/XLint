@@ -622,6 +622,22 @@ class NullAwayLibraryModelsConverterTest {
         )
     }
 
+    @Test
+    fun `custom curated models stream overrides bundled facts`() {
+        val custom = """
+            java/nio/ByteBuffer	allocateDirect	(I)Ljava/nio/ByteBuffer;	method	return	-	nullable
+        """.trimIndent()
+        val result = NullAwayLibraryModelsConverter.convert(
+            includeJSpecifyJdk = false,
+            includeDefaultLibraryModels = false,
+            curatedModels = custom.byteInputStream(),
+        )
+        assertEquals(
+            "nullable",
+            find(result.facts, "java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "return"),
+        )
+    }
+
     private fun writeAnnotatedAndroidStub(out: JarOutputStream) {
         val writer = ClassWriter(0)
         writer.visit(
