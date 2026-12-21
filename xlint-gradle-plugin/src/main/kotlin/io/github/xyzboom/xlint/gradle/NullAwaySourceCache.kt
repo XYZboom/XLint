@@ -234,6 +234,7 @@ internal object NullAwaySourceCacheFingerprints {
             extension.buildCommand.orNull.orEmpty().trim(),
             extension.nullableAnnotation.get(),
             extension.initializer.get(),
+            extension.suppressRemainingErrors.get().toString(),
             extension.suppressRemainingAnnotation.get(),
             extension.languageLevel.get(),
             projectPathFromRoot.trim(),
