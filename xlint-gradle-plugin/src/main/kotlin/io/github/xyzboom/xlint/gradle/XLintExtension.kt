@@ -20,6 +20,13 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     val sourceSet: Property<String> = objects.property(String::class.java).convention("main")
 
     /**
+     * Optional Android variant name to select for JavaCompile task discovery.
+     * When unset, the plugin asks the build's variant model and prefers a
+     * debuggable variant, falling back deterministically by variant name.
+     */
+    val variant: Property<String> = objects.property(String::class.java)
+
+    /**
      * Optional allow-list of source files to analyze. Relative paths are
      * resolved against the project directory; absolute paths are accepted.
      * When empty, all files in the selected source set are analyzed.

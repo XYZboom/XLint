@@ -43,6 +43,7 @@ internal object AndroidSourceSetSupport {
         project: Project,
         sourceSetName: String,
         aarOutDir: File,
+        variantName: String? = null,
     ): AndroidInputs? {
         val androidExtension = project.extensions.findByName("android") ?: return null
         val sourceSets = invokeNoArg(androidExtension, "getSourceSets") ?: return null
@@ -51,10 +52,6 @@ internal object AndroidSourceSetSupport {
         val sourceDirs = LinkedHashSet<File>()
         collectDirSet(project, sourceSet, "getJava", sourceDirs)
         collectDirSet(project, sourceSet, "getKotlin", sourceDirs)
-        val conventionalKotlin = project.file("src/$sourceSetName/kotlin")
-        if (conventionalKotlin.isDirectory) {
-            sourceDirs.add(conventionalKotlin)
-        }
 
         val configurations = analysisConfigurations(project)
         val classpath = LinkedHashSet<File>()
@@ -67,7 +64,7 @@ internal object AndroidSourceSetSupport {
         if (classpath.none { it.name == "android.jar" }) {
             resolveAndroidJar(project)?.let(classpath::add)
         }
-        collectJavaCompileClasspath(project).forEach(classpath::add)
+        collectJavaCompileClasspath(project, sourceSetName, variantName).forEach(classpath::add)
         for (configuration in configurations) {
             try {
                 configuration.incoming.artifactView { view -> view.lenient(true) }
@@ -224,36 +221,44 @@ internal object AndroidSourceSetSupport {
         return result.toList()
     }
 
-    fun collectJavaClassesDirs(project: Project): List<File> {
-        val result = LinkedHashSet<File>()
-        val root = project.layout.buildDirectory.dir("intermediates/javac").get().asFile
-        if (!root.isDirectory) return emptyList()
-        root.walkTopDown()
-            .filter { it.isDirectory && it.name == "classes" }
-            .forEach(result::add)
-        return result.toList()
-    }
+    fun collectJavaClassesDirs(project: Project, extension: XLintExtension): List<File> =
+        selectJavaCompileTasks(project, extension)
+            .mapNotNull { it.destinationDirectory.orNull?.asFile }
+            .filter { it.isDirectory }
+            .distinctBy { it.absolutePath }
+            .sortedBy { it.absolutePath }
 
     /**
-     * Reads the compile classpath and compiled-output directory from the build
-     * tool's preferred non-test JavaCompile task. This naturally includes
-     * generated classpath artifacts such as AGP's R.jar, as well as compiled
-     * generated classes (BuildConfig, ViewBinding, etc.) in the task's own
-     * destination directory, without hard-coding their locations.
+     * Reads the compile classpath and compiled-output directory from the
+     * selected JavaCompile task(s). Both entries come from the build tool's
+     * own task model, including generated classpath artifacts such as AGP's
+     * R.jar and compiled generated classes in the task output directory.
      */
-    fun collectJavaCompileClasspath(project: Project): List<File> {
-        val compileTasks = project.tasks.withType(JavaCompile::class.java)
-        val nonTest = compileTasks.filter { !it.name.contains("test", ignoreCase = true) }
-        val debugTasks = nonTest.filter { it.name.contains("debug", ignoreCase = true) }
-        val selected = (debugTasks.ifEmpty { nonTest }).sortedBy { it.path }.firstOrNull()
-            ?: return emptyList()
+    fun collectJavaCompileClasspath(
+        project: Project,
+        sourceSetName: String,
+        variantName: String? = null,
+    ): List<File> {
         val entries = LinkedHashSet<File>()
-        entries.addAll(selected.classpath.files)
-        selected.destinationDirectory.orNull?.asFile
-            ?.takeIf { it.isDirectory }
-            ?.let(entries::add)
+        for (task in selectJavaCompileTasks(project, sourceSetName, variantName)) {
+            try {
+                entries.addAll(task.classpath.files)
+            } catch (t: Throwable) {
+                project.logger.warn(
+                    "XLint: unable to resolve JavaCompile classpath for ${task.path}: ${t.message}"
+                )
+            }
+            try {
+                task.destinationDirectory.orNull?.asFile?.let(entries::add)
+            } catch (t: Throwable) {
+                project.logger.warn(
+                    "XLint: unable to read JavaCompile output directory for ${task.path}: ${t.message}"
+                )
+            }
+        }
         return entries
             .filter { it.exists() }
+            .distinctBy { it.absolutePath }
             .sortedBy { it.absolutePath }
     }
 

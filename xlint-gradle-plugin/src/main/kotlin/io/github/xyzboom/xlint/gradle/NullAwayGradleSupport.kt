@@ -60,7 +60,7 @@ internal class NullAwayGradleSupport(
                 val javaDirs = classesDirs.filter { it.invariantSeparatorsPath.contains("/classes/java/") }
                 (javaDirs.ifEmpty { classesDirs }).forEach(candidateDirs::add)
                 if (candidateDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(candidate)) {
-                    candidateDirs.addAll(AndroidSourceSetSupport.collectJavaClassesDirs(candidate))
+                    candidateDirs.addAll(AndroidSourceSetSupport.collectJavaClassesDirs(candidate, extension))
                 }
                 dirs.addAll(candidateDirs)
             }
@@ -158,8 +158,17 @@ internal class NullAwayGradleSupport(
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
                 task.kotlinSkeletonJar.set(annotatorExtension.kotlinSkeletonJar)
-                task.generatedSourceFiles.from(project.provider { collectBuildSourceFiles() })
+                task.generatedSourceFiles.from(project.provider {
+                    collectMainJavaCompileSourceFiles(
+                        project,
+                        extension.sourceSet.get(),
+                        extension.variant.orNull,
+                    )
+                })
                 task.dependsOn(kotlinSkeleton)
+                task.dependsOn(project.provider {
+                    selectJavaCompileTasks(project, extension)
+                })
                 task.onlyIf { annotatorExtension.enabled.get() }
                 task.outputs.upToDateWhen { false }
             },
@@ -282,15 +291,6 @@ internal class NullAwayGradleSupport(
         }
     }
 
-    /**
-     * Reads the Java source files from the build's own compile tasks, so
-     * generated source directories configured by AGP/Gradle are discovered
-     * without assuming a fixed build-directory layout. Test compile tasks are
-     * excluded to match main-source analysis.
-     */
-    private fun collectBuildSourceFiles(): List<File> =
-        collectMainJavaCompileSourceFiles(project)
-
     private fun collectKotlinSkeletonSourceDirs(): List<File> {
         val dirs = LinkedHashSet<File>()
         val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
@@ -312,7 +312,12 @@ internal class NullAwayGradleSupport(
             val aarOutDir = project.layout.buildDirectory
                 .dir("nullaway-annotator/aar-classes")
                 .get().asFile
-            AndroidSourceSetSupport.collectInputs(project, extension.sourceSet.get(), aarOutDir)
+            AndroidSourceSetSupport.collectInputs(
+                project,
+                extension.sourceSet.get(),
+                aarOutDir,
+                extension.variant.orNull,
+            )
                 ?.sourceDirs
                 ?.filter { it.exists() && it.isDirectory }
                 ?.forEach(dirs::add)
@@ -336,7 +341,12 @@ internal class NullAwayGradleSupport(
             val aarOutDir = project.layout.buildDirectory
                 .dir("nullaway-annotator/aar-classes")
                 .get().asFile
-            AndroidSourceSetSupport.collectInputs(project, extension.sourceSet.get(), aarOutDir)
+            AndroidSourceSetSupport.collectInputs(
+                project,
+                extension.sourceSet.get(),
+                aarOutDir,
+                extension.variant.orNull,
+            )
                 ?.classpath
                 ?.filter { it.exists() }
                 ?.forEach(result::add)
@@ -387,9 +397,14 @@ internal class NullAwayGradleSupport(
      * from sibling modules that actually have Java sources.
      */
     private fun hasJavaSources(project: Project): Boolean {
-        val javaRoot = project.file("src/main/java")
-        if (!javaRoot.isDirectory) return false
-        return javaRoot.walkTopDown().any { it.isFile && it.name.endsWith(".java") }
+        val selected = selectJavaCompileTasks(
+            project,
+            extension.sourceSet.get(),
+            extension.variant.orNull,
+        )
+        return selected.any { task ->
+            task.source.files.any { it.isFile && it.extension == "java" }
+        }
     }
 
     private fun upstreamProjectStubFiles(): List<File> {
@@ -440,20 +455,4 @@ internal class NullAwayGradleSupport(
         const val LIBRARY_MODELS_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
     }
-}
-
-/**
- * Collects Java source files from non-test [JavaCompile] tasks. These tasks are
- * configured by the build tool, so source directories added by Android/Kotlin
- * plugins (generated BuildConfig, ViewBinding, kapt, etc.) are included without
- * hard-coding paths such as `build/generated`.
- */
-internal fun collectMainJavaCompileSourceFiles(project: Project): List<File> {
-    val compileTasks = project.tasks.withType(JavaCompile::class.java)
-    return compileTasks
-        .filter { !it.name.contains("test", ignoreCase = true) }
-        .flatMap { task -> task.source.files }
-        .filter { it.isFile && it.extension == "java" }
-        .distinctBy { it.absolutePath }
-        .sortedBy { it.absolutePath }
 }

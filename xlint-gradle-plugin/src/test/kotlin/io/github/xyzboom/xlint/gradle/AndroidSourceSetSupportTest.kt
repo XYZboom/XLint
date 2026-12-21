@@ -50,13 +50,32 @@ class AndroidSourceSetSupportTest {
             it.classpath += project.files(generatedJar)
         }
 
-        val classpath = AndroidSourceSetSupport.collectJavaCompileClasspath(project)
+        val classpath = AndroidSourceSetSupport.collectJavaCompileClasspath(project, "main")
 
         assertTrue(generatedJar.canonicalFile in classpath.map { it.canonicalFile })
         assertTrue(
             outputDir.canonicalFile in classpath.map { it.canonicalFile },
             "JavaCompile destinationDirectory should be included; got $classpath",
         )
+    }
+
+    @Test
+    fun `selectJavaCompileTasks follows configured source set task name`() {
+        val projectDir = File(tempDir, "project").apply { mkdirs() }
+        val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        project.pluginManager.apply("java")
+        val integration = project.extensions
+            .getByType(org.gradle.api.tasks.SourceSetContainer::class.java)
+            .create("integration")
+        integration.java.srcDir(File(projectDir, "generated-integration").apply {
+            mkdirs()
+            File(this, "Generated.java").writeText("class Generated {}")
+        })
+        val expected = project.tasks.named("compileIntegrationJava", JavaCompile::class.java).get()
+
+        val selected = selectJavaCompileTasks(project, "integration", null)
+
+        assertEquals(listOf(expected), selected)
     }
 
     @Test
