@@ -1,8 +1,5 @@
 package com.github.tnoalex.runner
 
-import com.github.tnoalex.runner.NullAwayAnnotatorSnapshotConverter.ConversionResult
-import com.github.tnoalex.runner.NullAwayAnnotatorSnapshotConverter.Fact
-import io.github.xyzboom.xlint.analysis.NullabilitySnapshotJson
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.FieldVisitor
@@ -163,9 +160,9 @@ object NullAwayLibraryModelsConverter {
                 includeCuratedModels = includeCuratedModels,
             )
             output.parentFile?.mkdirs()
-            writeAtomically(output, NullabilitySnapshotJson.encodeToString(result.toSnapshot()))
+            writeStubJar(result, output, lookupLoader ?: preferredClassLoader())
             println(
-                "XLint NullAway library snapshot: ${result.facts.size} facts " +
+                "XLint NullAway library stub: ${result.facts.size} facts " +
                     "(JSpecify JDK=${result.jspecifyJdkFacts}, " +
                     "DefaultLibraryModels=${result.defaultLibraryModelsFacts}, " +
                     "Android=${result.androidFacts}, Curated=${result.curatedFacts}) " +
@@ -176,9 +173,21 @@ object NullAwayLibraryModelsConverter {
         }
     }
 
-    private fun writeAtomically(output: File, content: String) {
+    private fun writeStubJar(
+        result: CombinedConversionResult,
+        output: File,
+        classLoader: ClassLoader,
+    ) {
+        val index = ClasspathIndex(classLoader)
+        val classes = sortedMapOf<String, ByteArray>()
+        for (fact in result.facts) {
+            val owner = fact.owner.trim().removeSurrounding("L", ";").replace('.', '/')
+            if (owner !in classes) {
+                index.readClassBytes(owner)?.let { classes[owner] = it }
+            }
+        }
         val temp = File(output.parentFile, "${output.name}.tmp")
-        temp.writeText(content)
+        val built = NullabilityOverlayBuilder.buildStubJar(classes, result.facts, temp.toPath())
         try {
             Files.move(
                 temp.toPath(),
@@ -188,12 +197,19 @@ object NullAwayLibraryModelsConverter {
             )
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(temp.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (t: Throwable) {
+            Files.deleteIfExists(temp.toPath())
+            throw t
         }
+        println(
+            "XLint NullAway library stub jar: ${built.classCount} classes, " +
+                "${built.annotationsWritten} annotations -> ${output.absolutePath}"
+        )
     }
 
     private fun usageAndExit(): Nothing {
         System.err.println(
-            "usage: NullAwayLibraryModelsConverter <output.json> " +
+            "usage: NullAwayLibraryModelsConverter <output-stub.jar> " +
                 "[--jspecify-jdk-astubx <file>] [--lookup-classpath <path>] " +
                 "[--skip-jspecify-jdk] [--skip-default-library-models] " +
                 "[--skip-curated-models]"
@@ -208,9 +224,7 @@ object NullAwayLibraryModelsConverter {
         val defaultLibraryModelsFacts: Int,
         val androidFacts: Int = 0,
         val curatedFacts: Int = 0,
-    ) {
-        fun toSnapshot() = ConversionResult(facts.size, facts).toSnapshot()
-    }
+    )
 
     fun convert(
         includeJSpecifyJdk: Boolean = true,
@@ -1391,6 +1405,8 @@ object NullAwayLibraryModelsConverter {
             }
         }
 
+        fun readClassBytes(owner: String): ByteArray? = classBytes(owner)
+
         private fun classBytes(internalName: String): ByteArray? {
             if (bytes.containsKey(internalName)) return bytes[internalName]
             val path = "$internalName.class"
@@ -1398,6 +1414,7 @@ object NullAwayLibraryModelsConverter {
                 classLoader,
                 Thread.currentThread().contextClassLoader,
                 ClassLoader.getSystemClassLoader(),
+                ClassLoader.getPlatformClassLoader(),
             ).distinct()
             var data: ByteArray? = null
             for (loader in loaders) {
@@ -1406,6 +1423,9 @@ object NullAwayLibraryModelsConverter {
             }
             if (data == null) {
                 data = ClassLoader.getSystemResourceAsStream(path)?.use { it.readBytes() }
+            }
+            if (data == null) {
+                data = ClassLoader.getPlatformClassLoader().getResourceAsStream(path)?.use { it.readBytes() }
             }
             bytes[internalName] = data
             return data

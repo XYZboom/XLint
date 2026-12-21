@@ -1,7 +1,6 @@
 package io.github.xyzboom.xlint.gradle
 
 import com.google.gson.GsonBuilder
-import com.google.gson.JsonParser
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -13,7 +12,7 @@ import java.util.TreeMap
 import java.util.zip.ZipFile
 
 /**
- * Persistent cache for NullAwayAnnotator snapshots stored under
+ * Persistent cache for NullAwayAnnotator annotated stub JARs stored under
  * `~/.xlint/nullaway-source-models` by default. The cache is shared by the
  * Gradle plugin's source analysis and future dependency-source analysis.
  *
@@ -28,7 +27,7 @@ internal data class NullAwaySourceCacheIdentity(
 )
 
 internal data class NullAwaySourceCacheFingerprint(
-    val protocolVersion: String,
+    val cacheFormatVersion: String,
     val nullAwayVersion: String,
     val annotatorVersion: String,
     val errorProneVersion: String,
@@ -36,7 +35,7 @@ internal data class NullAwaySourceCacheFingerprint(
     val configFingerprint: String,
 ) {
     fun canonicalString(): String = listOf(
-        protocolVersion,
+        cacheFormatVersion,
         nullAwayVersion,
         annotatorVersion,
         errorProneVersion,
@@ -56,8 +55,8 @@ internal class NullAwaySourceCache(
     fun entryDir(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
         root.resolve(sha256Hex(identity.cacheKey + "\u0000" + fingerprint))
 
-    fun snapshotPath(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
-        entryDir(identity, fingerprint).resolve(SNAPSHOT_FILE)
+    fun artifactPath(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
+        entryDir(identity, fingerprint).resolve(ARTIFACT_FILE)
 
     fun metadataPath(identity: NullAwaySourceCacheIdentity, fingerprint: String): Path =
         entryDir(identity, fingerprint).resolve(METADATA_FILE)
@@ -85,24 +84,24 @@ internal class NullAwaySourceCache(
         if (metadata.cacheKey != identity.cacheKey) return null
         val storedFingerprint = metadata.fingerprint ?: return null
         if (storedFingerprint != fingerprint) return null
-        val snapshotFile = entry.resolve(SNAPSHOT_FILE)
-        if (!Files.isRegularFile(snapshotFile)) return null
-        val snapshotText = try {
-            Files.readString(snapshotFile, StandardCharsets.UTF_8)
+        val artifactFile = entry.resolve(ARTIFACT_FILE)
+        if (!Files.isRegularFile(artifactFile)) return null
+        val artifactBytes = try {
+            Files.readAllBytes(artifactFile)
         } catch (_: Exception) {
             return null
         }
-        if (metadata.snapshotSha256 != sha256Hex(snapshotText)) return null
-        if (!isValidSnapshotJson(snapshotText)) return null
-        return snapshotFile
+        if (metadata.artifactSha256 != sha256Hex(artifactBytes)) return null
+        if (!isValidStubJar(artifactBytes)) return null
+        return artifactFile
     }
 
     fun store(
         identity: NullAwaySourceCacheIdentity,
         fingerprint: String,
-        snapshotJson: String,
+        artifact: ByteArray,
     ): Path {
-        require(isValidSnapshotJson(snapshotJson)) { "Cannot cache invalid nullability snapshot JSON" }
+        require(isValidStubJar(artifact)) { "Cannot cache invalid nullability stub JAR" }
         val existing = lookup(identity, fingerprint)
         if (existing != null) return existing
         val metadata = StoredMetadata(
@@ -111,13 +110,13 @@ internal class NullAwaySourceCache(
             source = identity.source,
             commit = identity.commit,
             fingerprint = fingerprint,
-            snapshotSha256 = sha256Hex(snapshotJson),
+            artifactSha256 = sha256Hex(artifact),
         )
         val entry = entryDir(identity, fingerprint)
         Files.createDirectories(root)
         val tempDir = Files.createTempDirectory(root, ".tmp-")
         try {
-            Files.writeString(tempDir.resolve(SNAPSHOT_FILE), snapshotJson, StandardCharsets.UTF_8)
+            Files.write(tempDir.resolve(ARTIFACT_FILE), artifact)
             Files.writeString(tempDir.resolve(METADATA_FILE), gson.toJson(metadata), StandardCharsets.UTF_8)
             var backup: Path? = null
             if (Files.exists(entry)) {
@@ -153,15 +152,12 @@ internal class NullAwaySourceCache(
             throw e
         }
         return lookup(identity, fingerprint)
-            ?: throw IOException("Cached snapshot failed validation after store: $entry")
+            ?: throw IOException("Cached stub failed validation after store: $entry")
     }
 
-    private fun isValidSnapshotJson(text: String): Boolean = try {
-        val rootObject = JsonParser.parseString(text).asJsonObject
-        rootObject.get("protocolVersion")?.asString == "0.1" &&
-            rootObject.get("facts")?.isJsonArray == true
-    } catch (_: Exception) {
-        false
+    private fun isValidStubJar(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        return bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
     }
 
     private fun deleteRecursively(path: Path) {
@@ -177,11 +173,11 @@ internal class NullAwaySourceCache(
         val source: String? = null,
         val commit: String? = null,
         val fingerprint: String? = null,
-        val snapshotSha256: String? = null,
+        val artifactSha256: String? = null,
     )
 
     companion object {
-        const val SNAPSHOT_FILE = "snapshot.json"
+        const val ARTIFACT_FILE = "stub.jar"
         const val METADATA_FILE = "metadata.json"
 
         fun defaultRoot(): Path {
@@ -240,13 +236,13 @@ internal object NullAwaySourceCacheFingerprints {
             projectPathFromRoot.trim(),
             classpath,
             if (extension.useCache.get()) {
-                NullAwaySnapshotConverterFingerprint.compute(toolClasspath)
+                NullAwayStubConverterFingerprint.compute(toolClasspath)
             } else {
                 "cache-disabled"
             },
         ).joinToString("\u0000")
         return NullAwaySourceCacheFingerprint(
-            protocolVersion = "0.1",
+            cacheFormatVersion = "stub-1",
             nullAwayVersion = "target-build-configured",
             annotatorVersion = extension.version.get(),
             errorProneVersion = "target-build-configured",
@@ -261,18 +257,13 @@ internal object NullAwaySourceCacheFingerprints {
  * model classes. XLint's analysis code (processors, backends, JavaSubjects,
  * etc.) is a consumer of these snapshots and must not invalidate them.
  */
-internal object NullAwaySnapshotConverterFingerprint {
+internal object NullAwayStubConverterFingerprint {
     private val CONVERTER_CLASS_PREFIXES = listOf(
-        "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverter",
-        "com/github/tnoalex/runner/NullAwayAnnotatorSnapshotConverterKt",
-        "io/github/xyzboom/xlint/analysis/AnalysisProtocolKt",
-        "io/github/xyzboom/xlint/analysis/NullabilitySnapshotJson",
-        "io/github/xyzboom/xlint/analysis/NullabilitySnapshot",
-        "io/github/xyzboom/xlint/analysis/NullabilityFact",
-        "io/github/xyzboom/xlint/analysis/Subject",
-        "io/github/xyzboom/xlint/analysis/Element",
-        "io/github/xyzboom/xlint/analysis/JavaNullability",
-        "io/github/xyzboom/xlint/analysis/SnapshotJsonFields",
+        "com/github/tnoalex/runner/NullAwayAnnotatorStubConverter",
+        "com/github/tnoalex/runner/NullAwayAnnotatorStubConverterKt",
+        "com/github/tnoalex/runner/NullabilityOverlayBuilder",
+        "com/github/tnoalex/runner/StubFact",
+        "com/github/tnoalex/runner/StubFactKt",
     )
 
     fun compute(toolClasspath: Collection<java.io.File>): String {
@@ -300,7 +291,7 @@ internal object NullAwaySnapshotConverterFingerprint {
             }
         }
         check(entries.isNotEmpty()) {
-            "No NullAway snapshot converter classes found in tool classpath: " +
+            "No NullAway stub converter classes found in tool classpath: " +
                 toolClasspath.joinToString { it.absolutePath }
         }
         val digest = MessageDigest.getInstance("SHA-256")

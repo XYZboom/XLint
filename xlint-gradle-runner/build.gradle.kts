@@ -12,7 +12,6 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation(project(":xlint-nullability-tools"))
     runtimeOnly(project(":xlint-processor"))
-    runtimeOnly(project(":xlint-jar-infer-service"))
     testImplementation("org.junit.jupiter:junit-jupiter-engine:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     // The Kotlin Analysis API's IntelliJ component jars bundle an older misc/registry.properties

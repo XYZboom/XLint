@@ -1,6 +1,5 @@
 package com.github.tnoalex.runner
 
-import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -15,6 +14,13 @@ import java.net.URLClassLoader
 import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import java.util.zip.ZipFile
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.FieldVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.TypePath
+import org.objectweb.asm.TypeReference
 
 class NullAwayLibraryModelsConverterTest {
     @TempDir
@@ -365,7 +371,7 @@ class NullAwayLibraryModelsConverterTest {
             )
             writeStubClass(out, "android/view/View")
         }
-        val output = File(tempDir.toFile(), "lookup-snapshot.json")
+        val output = File(tempDir.toFile(), "lookup-stub.jar")
         NullAwayLibraryModelsConverter.main(
             arrayOf(
                 output.absolutePath,
@@ -374,10 +380,15 @@ class NullAwayLibraryModelsConverterTest {
                 "--skip-jspecify-jdk",
             )
         )
-        val json = output.readText()
-        assertTrue(json.contains("android/app/Activity"))
-        assertTrue(json.contains("findViewById"))
-        assertTrue(json.contains("\"nonNull\""))
+        assertTrue(output.isFile)
+        assertTrue(output.length() > 4)
+        val annotations = annotationsInStub(output.toPath(), "android/app/Activity")
+        assertTrue(
+            annotations.any {
+                it.first == "findViewById" && it.second == "return" && it.fourth == "nonNull"
+            },
+            "expected annotated findViewById in stub jar, got $annotations",
+        )
     }
 
     @Test
@@ -386,7 +397,7 @@ class NullAwayLibraryModelsConverterTest {
         JarOutputStream(androidJar.outputStream()).use { out ->
             writeAnnotatedAndroidStub(out)
         }
-        val output = File(tempDir.toFile(), "android-snapshot.json")
+        val output = File(tempDir.toFile(), "android-stub.jar")
         NullAwayLibraryModelsConverter.main(
             arrayOf(
                 output.absolutePath,
@@ -397,18 +408,13 @@ class NullAwayLibraryModelsConverterTest {
                 "--skip-curated-models",
             )
         )
-        val root = JsonParser.parseString(output.readText()).asJsonObject
-        val facts = root.getAsJsonArray("facts").map { it.asJsonObject }
+        val facts = annotationsInStub(output.toPath(), "android/content/TestContext")
         fun value(owner: String, name: String, descriptor: String, element: String, parameter: Int? = null): String? {
-            return facts.firstOrNull { fact ->
-                val subject = fact.getAsJsonObject("subject")
-                val elem = fact.getAsJsonObject("element")
-                subject.get("owner").asString == owner &&
-                    subject.get("name").asString == name &&
-                    subject.get("descriptor").asString == descriptor &&
-                    elem.get("kind").asString == element &&
-                    (parameter == null || elem.get("index").asInt == parameter)
-            }?.get("value")?.asString
+            return facts.firstOrNull {
+                it.first == name &&
+                    it.second == (if (element == "parameter") "parameter:$parameter" else element) &&
+                    it.third == descriptor
+            }?.fourth
         }
 
         assertEquals(
@@ -580,7 +586,7 @@ class NullAwayLibraryModelsConverterTest {
     }
 
     @Test
-    fun `main writes snapshot json`() {
+    fun `main writes annotated stub jar`() {
         val astubxFile = File(tempDir.toFile(), "models.astubx")
         astubxFile.writeBytes(
             buildAstubx(
@@ -590,7 +596,7 @@ class NullAwayLibraryModelsConverterTest {
                 ),
             )
         )
-        val output = File(tempDir.toFile(), "snapshot.json")
+        val output = File(tempDir.toFile(), "stub.jar")
         NullAwayLibraryModelsConverter.main(
             arrayOf(
                 output.absolutePath,
@@ -600,17 +606,18 @@ class NullAwayLibraryModelsConverterTest {
                 "--skip-curated-models",
             )
         )
-        val root = JsonParser.parseString(output.readText()).asJsonObject
-        assertEquals("0.1", root.get("protocolVersion").asString)
-        val facts = root.getAsJsonArray("facts")
-        assertEquals(1, facts.size())
-        val item = facts[0].asJsonObject
-        assertEquals("nullable", item.get("value").asString)
-        assertEquals("java/lang/System", item.getAsJsonObject("subject").get("owner").asString)
+        assertTrue(output.isFile)
+        val annotations = annotationsInStub(output.toPath(), "java/lang/System")
+        assertTrue(
+            annotations.any {
+                it.first == "getProperty" && it.second == "return" && it.third == "(Ljava/lang/String;)Ljava/lang/String;" && it.fourth == "nullable"
+            },
+            "expected nullable System.getProperty in stub jar, got $annotations",
+        )
     }
 
     private fun find(
-        facts: List<NullAwayAnnotatorSnapshotConverter.Fact>,
+        facts: List<StubFact>,
         owner: String,
         name: String,
         descriptor: String,
@@ -625,6 +632,107 @@ class NullAwayLibraryModelsConverterTest {
                 (parameterIndex == null || fact.parameterIndex == parameterIndex)
         }?.value
     }
+
+    private fun annotationsInStub(
+        jar: Path,
+        owner: String,
+    ): List<Quad> {
+        val result = ArrayList<Quad>()
+        ZipFile(jar.toFile()).use { zip ->
+            val entry = zip.getEntry("$owner.class") ?: return result
+            val bytes = zip.getInputStream(entry).use { it.readAllBytes() }
+            ClassReader(bytes).accept(object : ClassVisitor(Opcodes.ASM9) {
+                override fun visitField(
+                    access: Int,
+                    name: String,
+                    descriptor: String,
+                    signature: String?,
+                    value: Any?,
+                ): FieldVisitor {
+                    return object : FieldVisitor(Opcodes.ASM9) {
+                        override fun visitAnnotation(annotationDescriptor: String, visible: Boolean): org.objectweb.asm.AnnotationVisitor {
+                            add(owner, name, "field", descriptor, annotationDescriptor, result)
+                            return object : org.objectweb.asm.AnnotationVisitor(Opcodes.ASM9) {}
+                        }
+
+                        override fun visitTypeAnnotation(
+                            typeRef: Int,
+                            typePath: TypePath?,
+                            annotationDescriptor: String,
+                            visible: Boolean,
+                        ): org.objectweb.asm.AnnotationVisitor {
+                            add(owner, name, "field", descriptor, annotationDescriptor, result)
+                            return object : org.objectweb.asm.AnnotationVisitor(Opcodes.ASM9) {}
+                        }
+                    }
+                }
+
+                override fun visitMethod(
+                    access: Int,
+                    name: String,
+                    descriptor: String,
+                    signature: String?,
+                    exceptions: Array<out String>?,
+                ): MethodVisitor {
+                    return object : MethodVisitor(Opcodes.ASM9) {
+                        override fun visitAnnotation(descriptor: String, visible: Boolean): org.objectweb.asm.AnnotationVisitor {
+                            add(owner, name, "return", descriptor, descriptor, result)
+                            return object : org.objectweb.asm.AnnotationVisitor(Opcodes.ASM9) {}
+                        }
+
+                        override fun visitTypeAnnotation(
+                            typeRef: Int,
+                            typePath: TypePath?,
+                            annotationDescriptor: String,
+                            visible: Boolean,
+                        ): org.objectweb.asm.AnnotationVisitor {
+                            val ref = TypeReference(typeRef)
+                            when (ref.sort) {
+                                TypeReference.METHOD_RETURN ->
+                                    add(owner, name, "return", descriptor, annotationDescriptor, result)
+                                TypeReference.METHOD_FORMAL_PARAMETER ->
+                                    add(owner, name, "parameter:${typeRef and 0xFF}", descriptor, annotationDescriptor, result)
+                            }
+                            return object : org.objectweb.asm.AnnotationVisitor(Opcodes.ASM9) {}
+                        }
+
+                        override fun visitParameterAnnotation(
+                            parameter: Int,
+                            descriptor: String,
+                            visible: Boolean,
+                        ): org.objectweb.asm.AnnotationVisitor {
+                            add(owner, name, "parameter:$parameter", descriptor, descriptor, result)
+                            return object : org.objectweb.asm.AnnotationVisitor(Opcodes.ASM9) {}
+                        }
+                    }
+                }
+            }, ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+        }
+        return result.sortedWith(compareBy({ it.first }, { it.second }, { it.third }, { it.fourth }))
+    }
+
+    private fun add(
+        owner: String,
+        name: String,
+        location: String,
+        descriptor: String,
+        annotationDescriptor: String,
+        result: MutableList<Quad>,
+    ) {
+        val value = when (annotationDescriptor) {
+            "Lorg/jspecify/annotations/Nullable;" -> "nullable"
+            "Lorg/jspecify/annotations/NonNull;" -> "nonNull"
+            else -> return
+        }
+        result.add(Quad(name, location, descriptor, value))
+    }
+
+    private data class Quad(
+        val first: String,
+        val second: String,
+        val third: String,
+        val fourth: String,
+    )
 
     private fun buildAstubx(
         methods: List<Pair<String, String>> = emptyList(),

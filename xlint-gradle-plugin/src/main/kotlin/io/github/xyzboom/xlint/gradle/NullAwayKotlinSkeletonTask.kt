@@ -5,6 +5,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
@@ -25,6 +26,7 @@ import javax.inject.Inject
  * runner JVM (which already has KAA) and leaves the skeleton JAR for the
  * NullAwayAnnotator pipeline.
  */
+@CacheableTask
 abstract class NullAwayKotlinSkeletonTask : DefaultTask() {
     @get:Classpath
     abstract val toolClasspath: ConfigurableFileCollection

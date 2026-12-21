@@ -204,7 +204,9 @@ class XLintGradlePlugin : Plugin<Project> {
             disabledProcessors = disabledProcessors,
             overlayCacheDir = extension.overlayCacheDir.orNull?.asFile?.absolutePath,
             extendRulePath = null,
-            nullability = buildNullabilityConfig(extension, analyzerSupports),
+            stubJars = analyzerSupports.flatMap { it.stubJars() }
+                .distinctBy { it.absolutePath }
+                .map { it.absolutePath },
         )
 
         val configFile = project.layout.buildDirectory.file("xlint/xlint-run.json").get().asFile
@@ -213,129 +215,6 @@ class XLintGradlePlugin : Plugin<Project> {
             GsonBuilder().setPrettyPrinting().create().toJson(config)
         )
         task.environment("XLINT_RUN_CONFIG", configFile.absolutePath)
-    }
-
-    private fun buildNullabilityConfig(
-        extension: XLintExtension,
-        analyzerSupports: List<AnalyzerSupport>,
-    ): XLintGradleNullabilityConfig {
-        var defaultId = extension.nullabilityBackend.get().trim().ifEmpty { "default" }
-        val defaultOptions = LinkedHashMap<String, String>()
-        val scopedIds = LinkedHashMap<String, String>()
-
-        for ((rawScope, rawId) in extension.nullabilityBackends.get()) {
-            val scope = rawScope.trim()
-            val id = rawId.trim()
-            if (scope.isEmpty()) {
-                throw GradleException("Nullability backend scope must not be empty")
-            }
-            if (id.isEmpty()) {
-                throw GradleException("Nullability backend id for scope '$scope' must not be empty")
-            }
-            scopedIds[scope] = id
-        }
-
-        val scopedOptions = LinkedHashMap<String, MutableMap<String, String>>()
-        for ((rawKey, value) in extension.nullabilityBackendOptions.get()) {
-            val keyWithScope = rawKey.trim()
-            if (keyWithScope.isEmpty()) {
-                throw GradleException("Nullability backend option key must not be empty")
-            }
-            val colon = keyWithScope.indexOf(':')
-            if (colon > 0) {
-                val scope = keyWithScope.substring(0, colon).trim()
-                val key = keyWithScope.substring(colon + 1).trim()
-                if (key.isEmpty()) {
-                    throw GradleException(
-                        "Invalid nullability backend option '$rawKey': option key is empty"
-                    )
-                }
-                if (scope !in scopedIds) {
-                    throw GradleException(
-                        "Nullability backend options were provided for scope '$scope' " +
-                            "but no backend was configured for that scope"
-                    )
-                }
-                scopedOptions.getOrPut(scope) { LinkedHashMap() }[key] = value
-            } else {
-                defaultOptions[keyWithScope] = value
-            }
-        }
-
-        for (analyzer in extension.externalAnalyzers) {
-            val backendId = analyzer.backendId.orNull?.trim()
-            val scope = analyzer.scope.orNull?.trim()?.takeIf { it.isNotEmpty() }
-            val rawOptions = analyzer.backendOptions.get()
-            if (backendId.isNullOrEmpty()) {
-                if (rawOptions.isNotEmpty()) {
-                    throw GradleException(
-                        "External analyzer '${analyzer.name}' defines backendOptions " +
-                            "but no backendId"
-                    )
-                }
-                continue
-            }
-            val outputPaths = analyzer.outputFiles.files
-                .filter { it.exists() }
-                .sortedBy { it.absolutePath }
-                .map { it.absolutePath }
-            val firstOutput = outputPaths.firstOrNull().orEmpty()
-            val allOutputs = outputPaths.joinToString(File.pathSeparator)
-            val options = LinkedHashMap<String, String>()
-            for ((rawKey, rawValue) in rawOptions) {
-                var key = rawKey.trim()
-                if (key.isEmpty()) {
-                    throw GradleException(
-                        "External analyzer '${analyzer.name}' has an empty backend option key"
-                    )
-                }
-                if (scope != null && key.startsWith("$scope:")) {
-                    key = key.substring(scope.length + 1).trim()
-                    if (key.isEmpty()) {
-                        throw GradleException(
-                            "External analyzer '${analyzer.name}' has an empty backend option key"
-                        )
-                    }
-                }
-                options[key] = rawValue
-                    .replace("{output}", firstOutput)
-                    .replace("{outputs}", allOutputs)
-            }
-            if (scope != null) {
-                val existing = scopedIds[scope]
-                if (existing != null && existing != backendId) {
-                    throw GradleException(
-                        "Nullability backend for scope '$scope' is already '$existing'; " +
-                            "external analyzer '${analyzer.name}' requested '$backendId'"
-                    )
-                }
-                scopedIds[scope] = backendId
-                scopedOptions.getOrPut(scope) { LinkedHashMap() }.putAll(options)
-            } else {
-                if (defaultId != "default" && defaultId != backendId) {
-                    throw GradleException(
-                        "Global nullability backend is already '$defaultId'; " +
-                            "external analyzer '${analyzer.name}' requested '$backendId'"
-                    )
-                }
-                defaultId = backendId
-                defaultOptions.putAll(options)
-            }
-        }
-
-        analyzerSupports.forEach { it.applyScopeFallback(scopedIds, scopedOptions) }
-        analyzerSupports.forEach { it.enrichBackendOptions(defaultId, defaultOptions) }
-        for ((scope, id) in scopedIds) {
-            val options = scopedOptions.getOrPut(scope) { LinkedHashMap() }
-            analyzerSupports.forEach { it.enrichBackendOptions(id, options) }
-        }
-
-        return XLintGradleNullabilityConfig(
-            defaultBackend = XLintGradleBackendSpec(defaultId, defaultOptions),
-            scopedBackends = scopedIds.mapValues { (scope, id) ->
-                XLintGradleBackendSpec(id, scopedOptions[scope].orEmpty())
-            },
-        )
     }
 
     private data class AnalysisInputs(

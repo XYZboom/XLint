@@ -2,9 +2,6 @@ package io.github.xyzboom.xlint
 
 import com.github.tnoalex.specs.AnalyzerSpec
 import com.github.tnoalex.specs.DebugSpec
-import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
-import io.github.xyzboom.xlint.analysis.NullabilityBackend
-import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.compiler.ICompilerEnvContext
 import io.github.xyzboom.xlint.config.loadConfig
 import io.github.xyzboom.xlint.processor.IJavaProcessor
@@ -19,17 +16,14 @@ import java.util.ServiceLoader
 class XLintApplication private constructor(
     private val analyzerSpec: AnalyzerSpec,
     private val compilerEnvContext: ICompilerEnvContext,
-    private val nullabilityBackend: NullabilityBackend,
 ) {
     companion object {
         @JvmStatic
         operator fun invoke(
             analyzerSpec: AnalyzerSpec,
             compiler: ICompilerEnvContext,
-            nullabilityBackend: NullabilityBackend =
-                NullabilityQueryClient(DefaultNullabilityQueryService()),
         ): XLintApplication {
-            return XLintApplication(analyzerSpec, compiler, nullabilityBackend)
+            return XLintApplication(analyzerSpec, compiler)
         }
     }
 
@@ -40,7 +34,7 @@ class XLintApplication private constructor(
         var hooksFinished = false
 
         compilerEnvContext.runKotlinAnalyze {
-            val context = XLintContext(this, analyzerSpec.confidenceLevel, nullabilityBackend)
+            val context = XLintContext(this, analyzerSpec.confidenceLevel)
             result = context
             processors = loadProcessors()
             configureProcessors(processors)

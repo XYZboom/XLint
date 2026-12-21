@@ -10,16 +10,9 @@ import org.gradle.api.tasks.TaskProvider
  */
 internal interface AnalyzerSupport {
     fun configure()
-    /**
-     * Adds analyzer-owned default options. Implementations must be idempotent:
-     * the plugin may call this more than once for the same backend/options map.
-     */
-    fun enrichBackendOptions(backendId: String, options: MutableMap<String, String>)
-    fun applyScopeFallback(
-        scopedIds: MutableMap<String, String>,
-        scopedOptions: MutableMap<String, MutableMap<String, String>>,
-    )
-
     /** Adds analyzer-owned task dependencies to the XLint check task. */
     fun applyTaskDependencies(task: TaskProvider<out Task>) {}
+
+    /** Returns annotated stub JARs produced by this analyzer. */
+    fun stubJars(): List<java.io.File> = emptyList()
 }

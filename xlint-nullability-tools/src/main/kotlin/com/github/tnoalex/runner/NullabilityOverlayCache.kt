@@ -1,9 +1,5 @@
 package com.github.tnoalex.runner
 
-import io.github.xyzboom.xlint.analysis.Element
-import io.github.xyzboom.xlint.analysis.NullabilityFact
-import io.github.xyzboom.xlint.analysis.NullabilitySnapshot
-import io.github.xyzboom.xlint.analysis.Subject
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -62,7 +58,7 @@ class NullabilityOverlayCache(
 
     fun buildJar(
         sourceJar: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
     ): CachedOverlayResult {
         require(Files.isRegularFile(sourceJar)) { "Source jar does not exist: $sourceJar" }
         val fingerprint = fingerprint(SOURCE_JAR, sha256File(sourceJar), facts)
@@ -72,14 +68,9 @@ class NullabilityOverlayCache(
         }
     }
 
-    fun buildJar(
-        sourceJar: Path,
-        snapshot: NullabilitySnapshot,
-    ): CachedOverlayResult = buildJar(sourceJar, snapshot.facts)
-
     fun buildClassesDir(
         sourceClassesDir: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
     ): CachedOverlayResult {
         require(Files.isDirectory(sourceClassesDir)) {
             "Source classes directory does not exist: $sourceClassesDir"
@@ -91,14 +82,9 @@ class NullabilityOverlayCache(
         }
     }
 
-    fun buildClassesDir(
-        sourceClassesDir: Path,
-        snapshot: NullabilitySnapshot,
-    ): CachedOverlayResult = buildClassesDir(sourceClassesDir, snapshot.facts)
-
     fun buildAar(
         sourceAar: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
     ): CachedOverlayResult {
         require(Files.isRegularFile(sourceAar)) { "Source aar does not exist: $sourceAar" }
         val fingerprint = fingerprint(SOURCE_AAR, sha256File(sourceAar), facts)
@@ -108,16 +94,11 @@ class NullabilityOverlayCache(
         }
     }
 
-    fun buildAar(
-        sourceAar: Path,
-        snapshot: NullabilitySnapshot,
-    ): CachedOverlayResult = buildAar(sourceAar, snapshot.facts)
-
     /** Deterministic cache entry directory for a source/facts pair. */
     fun fingerprint(
         sourceKind: String,
         sourceSha256: String,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
     ): String {
         val canonicalFacts = facts
             .map(::canonicalFact)
@@ -250,18 +231,15 @@ class NullabilityOverlayCache(
         )
     }
 
-    private fun canonicalFact(fact: NullabilityFact): String {
-        val subject = when (val s = fact.subject) {
-            is Subject.JavaMethod -> "method|${lengthPrefixed(s.owner)}|${lengthPrefixed(s.name)}|${lengthPrefixed(s.descriptor)}"
-            is Subject.JavaField -> "field|${lengthPrefixed(s.owner)}|${lengthPrefixed(s.name)}|${lengthPrefixed(s.descriptor)}"
-            is Subject.Position -> "position|${lengthPrefixed(s.language)}|${lengthPrefixed(s.uri)}|${s.line}|${s.character}"
+    private fun canonicalFact(fact: StubFact): String {
+        val element = when (fact.elementKind) {
+            "return" -> "return"
+            "parameter" -> "parameter|${fact.parameterIndex}"
+            "field" -> "field"
+            else -> fact.elementKind
         }
-        val element = when (val e = fact.element) {
-            Element.Return -> "return"
-            is Element.Parameter -> "parameter|${e.index}"
-            Element.Field -> "field"
-        }
-        return "$subject|$element|${lengthPrefixed(fact.property)}|${fact.value.name}"
+        return "${fact.subjectKind}|${lengthPrefixed(fact.owner)}|${lengthPrefixed(fact.name)}|" +
+            "${lengthPrefixed(fact.descriptor)}|$element|${lengthPrefixed(fact.value)}"
     }
 
     private fun lengthPrefixed(value: String): String = "${value.length}:$value"

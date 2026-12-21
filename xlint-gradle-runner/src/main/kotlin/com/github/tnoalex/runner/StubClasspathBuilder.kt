@@ -1,0 +1,508 @@
+package com.github.tnoalex.runner
+
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.TreeMap
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * Builds annotated stub copies for every classpath entry from already-annotated
+ * stub JARs. No snapshot/fact protocol is involved: the annotation JARs are
+ * the only transport between converters and KAA.
+ *
+ * Owners that are annotated but absent from every classpath entry (for example
+ * JDK bootstrap classes) are emitted as one extra SDK stub jar.
+ */
+object StubClasspathBuilder {
+    const val BUILDER_VERSION = "stub-merge-1"
+
+    fun defaultCacheDir(): Path {
+        val configured = System.getenv("XLINT_OVERLAY_CACHE_DIR")?.trim().orEmpty()
+        if (configured.isNotEmpty()) return Path.of(configured)
+        val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
+            ?: error("Unable to determine user.home for stub cache")
+        return Path.of(home).resolve(".xlint").resolve("nullability-overlays")
+    }
+
+    data class Result(
+        val classpath: List<Path>,
+        val stubbedEntries: Int,
+        val annotatedClasses: Int,
+        val cacheHits: Int,
+        val sdkStubJar: Path?,
+        val stubOwners: Set<String> = emptySet(),
+    )
+
+    private const val BUILDER_VERSION_KEY = "stub-merge-1"
+
+    private class AnnotatedIndex(
+        val classes: Map<String, ByteArray>,
+        val sourceJars: List<Path>,
+    )
+
+    fun prepare(
+        classpath: List<Path>,
+        stubJars: List<Path>,
+        cacheDir: Path?,
+    ): Result {
+        detectClasspathShadows(classpath)
+        val index = readAnnotatedClasses(stubJars)
+        val cache = cacheDir?.let { StubMergeCache(it) }
+        val presentOwners = HashSet<String>()
+        val result = ArrayList<Path>(classpath.size)
+        var stubbed = 0
+        var cacheHits = 0
+        for (entry in classpath) {
+            if (!Files.exists(entry)) {
+                result.add(entry)
+                continue
+            }
+            val ownersInEntry = ownersIn(entry, index.classes.keys)
+            presentOwners += ownersInEntry
+            val built: CachedResult? = if (cache != null) {
+                cache.getOrBuild(entry, index.sourceJars, BUILDER_VERSION) {
+                    buildEntryStub(entry, index.classes)
+                }
+            } else {
+                buildEntryStub(entry, index.classes)?.let { CachedResult(it.path, false) }
+            }
+            if (built != null) {
+                result.add(built.path)
+                if (built.cacheHit) cacheHits++
+                stubbed++
+            } else {
+                result.add(entry)
+            }
+        }
+        val leftover = TreeMap<String, ByteArray>()
+        for ((owner, bytes) in index.classes) {
+            if (owner !in presentOwners) leftover[owner] = bytes
+        }
+        val sdkStub: Path? = if (leftover.isNotEmpty()) {
+            val key = sha256OfClasses(leftover)
+            if (cache != null) {
+                cache.getOrBuildJar(key, "sdk-stub.jar") { writeClassesJar(leftover) }.path
+            } else {
+                val tmp = Files.createTempFile("xlint-sdk-stub-", ".jar")
+                writeClassesJarTo(tmp, leftover)
+                tmp
+            }
+        } else {
+            null
+        }
+        return Result(result, stubbed, index.classes.size, cacheHits, sdkStub, index.classes.keys)
+    }
+
+    fun detectClasspathShadows(classpath: List<Path>): List<String> {
+        val seen = HashMap<String, ByteArray>()
+        val owners = LinkedHashMap<String, Path>()
+        for (entry in classpath) {
+            if (!Files.exists(entry)) continue
+            for (owner in classEntries(entry)) {
+                val bytes = readClassBytes(entry, owner)
+                val previous = seen[owner]
+                if (previous == null) {
+                    seen[owner] = bytes
+                    owners[owner] = entry
+                } else if (!previous.contentEquals(bytes)) {
+                    throw IllegalStateException(
+                        "Shadow conflict: class $owner is present in multiple classpath entries with " +
+                            "different bytecode (${owners[owner]} and $entry)"
+                    )
+                }
+            }
+        }
+        return owners.keys.sorted()
+    }
+
+    private fun classEntries(entry: Path): List<String> {
+        if (Files.isDirectory(entry)) {
+            val result = ArrayList<String>()
+            Files.walk(entry).use { stream ->
+                stream.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".class") }
+                    .forEach { file ->
+                        val owner = entry.relativize(file).toString().replace('\\', '/').removeSuffix(".class")
+                        if (!owner.startsWith("META-INF/") && owner != "module-info") result.add(owner)
+                    }
+            }
+            return result.sorted()
+        }
+        if (entry.fileName.toString().endsWith(".aar", ignoreCase = true)) {
+            val tmp = Files.createTempFile("xlint-aar-scan-", ".jar")
+            try {
+                ZipFile(entry.toFile()).use { zip ->
+                    val classes = zip.getEntry("classes.jar") ?: return emptyList()
+                    zip.getInputStream(classes).use { input ->
+                        Files.copy(input, tmp, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+                return classEntries(tmp)
+            } finally {
+                Files.deleteIfExists(tmp)
+            }
+        }
+        if (!entry.fileName.toString().endsWith(".jar", ignoreCase = true) &&
+            !entry.fileName.toString().endsWith(".zip", ignoreCase = true)
+        ) return emptyList()
+        val result = ArrayList<String>()
+        ZipFile(entry.toFile()).use { zip ->
+            for (ze in zip.entries()) {
+                if (ze.isDirectory || !ze.name.endsWith(".class")) continue
+                val owner = ze.name.removeSuffix(".class")
+                if (owner.startsWith("META-INF/") || owner == "module-info") continue
+                result.add(owner)
+            }
+        }
+        return result.sorted()
+    }
+
+    private fun readClassBytes(entry: Path, owner: String): ByteArray {
+        if (Files.isDirectory(entry)) return Files.readAllBytes(entry.resolve("$owner.class"))
+        if (entry.fileName.toString().endsWith(".aar", ignoreCase = true)) {
+            val tmp = Files.createTempFile("xlint-aar-bytes-", ".jar")
+            try {
+                ZipFile(entry.toFile()).use { zip ->
+                    val classes = zip.getEntry("classes.jar") ?: return ByteArray(0)
+                    zip.getInputStream(classes).use { input ->
+                        Files.copy(input, tmp, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+                return readClassBytes(tmp, owner)
+            } finally {
+                Files.deleteIfExists(tmp)
+            }
+        }
+        ZipFile(entry.toFile()).use { zip ->
+            val ze = zip.getEntry("$owner.class") ?: return ByteArray(0)
+            return zip.getInputStream(ze).use { it.readAllBytes() }
+        }
+    }
+
+    fun writeInputManifest(
+        manifestPath: Path,
+        sourceRoots: List<Path>,
+        rawClasspath: List<Path>,
+        result: Result,
+        stubJars: List<Path>,
+    ) {
+        val payload = linkedMapOf(
+            "sourceRoots" to sourceRoots.map { it.toAbsolutePath().normalize().toString() },
+            "classpath" to rawClasspath.map { it.toAbsolutePath().normalize().toString() },
+            "stubbedClasspath" to result.classpath.map { it.toAbsolutePath().normalize().toString() },
+            "stubJars" to stubJars.map { it.toAbsolutePath().normalize().toString() },
+            "stubOwners" to result.stubOwners.sorted(),
+            "sdkStubJar" to result.sdkStubJar?.toAbsolutePath()?.normalize()?.toString(),
+        )
+        Files.createDirectories(manifestPath.toAbsolutePath().parent)
+        val tmp = Files.createTempFile(manifestPath.toAbsolutePath().parent, "manifest-", ".json")
+        Files.writeString(tmp, com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(payload))
+        Files.move(tmp, manifestPath, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    private fun readAnnotatedClasses(stubJars: List<Path>): AnnotatedIndex {
+        val classes = TreeMap<String, ByteArray>()
+        val jars = ArrayList<Path>()
+        for (jar in stubJars) {
+            if (!Files.isRegularFile(jar)) continue
+            jars.add(jar)
+            ZipFile(jar.toFile()).use { zip ->
+                zip.entries().asSequence()
+                    .filter { !it.isDirectory && it.name.endsWith(".class") }
+                    .sortedBy { it.name }
+                    .forEach { entry ->
+                        val owner = entry.name.removeSuffix(".class")
+                        if (owner == "module-info") return@forEach
+                        val bytes = zip.getInputStream(entry).use { it.readAllBytes() }
+                        val existing = classes[owner]
+                        if (existing != null && !existing.contentEquals(bytes)) {
+                            throw IllegalStateException(
+                                "Shadow conflict: class $owner is present in multiple stub jars " +
+                                    "with different bytecode (shadow detector)"
+                            )
+                        }
+                        classes[owner] = bytes
+                    }
+            }
+        }
+        return AnnotatedIndex(classes, jars.sortedBy { it.toAbsolutePath().normalize().toString() })
+    }
+
+    private fun ownersIn(entry: Path, owners: Set<String>): Set<String> {
+        if (owners.isEmpty()) return emptySet()
+        return when {
+            Files.isDirectory(entry) -> owners.filterTo(HashSet()) { owner ->
+                Files.isRegularFile(entry.resolve("$owner.class"))
+            }
+            entry.fileName.toString().endsWith(".aar", ignoreCase = true) -> {
+                val result = HashSet<String>()
+                ZipFile(entry.toFile()).use { zip ->
+                    val classes = zip.getEntry("classes.jar") ?: return@use result
+                    val tmp = Files.createTempFile("xlint-aar-classes-", ".jar")
+                    try {
+                        zip.getInputStream(classes).use { input ->
+                            Files.copy(input, tmp, StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        result += ownersIn(tmp, owners)
+                    } finally {
+                        Files.deleteIfExists(tmp)
+                    }
+                }
+                result
+            }
+            else -> {
+                val result = HashSet<String>()
+                ZipFile(entry.toFile()).use { zip ->
+                    for (owner in owners) {
+                        if (zip.getEntry("$owner.class") != null) result.add(owner)
+                    }
+                }
+                result
+            }
+        }
+    }
+
+    private fun buildEntryStub(entry: Path, annotated: Map<String, ByteArray>): MergedStub? {
+        return when {
+            Files.isDirectory(entry) -> buildDirectoryStub(entry, annotated)
+            entry.fileName.toString().endsWith(".aar", ignoreCase = true) ->
+                buildAarStub(entry, annotated)
+            entry.fileName.toString().endsWith(".jar", ignoreCase = true) ||
+                entry.fileName.toString().endsWith(".zip", ignoreCase = true) ->
+                buildJarStub(entry, annotated)
+            else -> null
+        }
+    }
+
+    private fun buildJarStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+        val tmp = Files.createTempFile("xlint-stub-", ".jar")
+        try {
+            ZipFile(source.toFile()).use { zip ->
+                ZipOutputStream(Files.newOutputStream(tmp)).use { out ->
+                    for (entry in zip.entries().asSequence().sortedBy { it.name }) {
+                        if (entry.isDirectory) {
+                            out.putNextEntry(ZipEntry(entry.name))
+                            out.closeEntry()
+                            continue
+                        }
+                        val bytes = if (entry.name.endsWith(".class")) {
+                            val owner = entry.name.removeSuffix(".class")
+                            annotated[owner] ?: zip.getInputStream(entry).use { it.readAllBytes() }
+                        } else {
+                            zip.getInputStream(entry).use { it.readAllBytes() }
+                        }
+                        val outEntry = ZipEntry(entry.name)
+                        outEntry.time = 0L
+                        out.putNextEntry(outEntry)
+                        out.write(bytes)
+                        out.closeEntry()
+                    }
+                }
+            }
+            return MergedStub(tmp)
+        } catch (t: Throwable) {
+            Files.deleteIfExists(tmp)
+            throw t
+        }
+    }
+
+    private fun buildDirectoryStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+        val tmp = Files.createTempDirectory("xlint-stub-dir-")
+        try {
+            Files.walk(source).use { stream ->
+                stream.filter { Files.isRegularFile(it) }.sorted().forEach { file ->
+                    val rel = source.relativize(file).toString().replace('\\', '/')
+                    val target = tmp.resolve(rel)
+                    target.parent?.let(Files::createDirectories)
+                    val bytes = if (rel.endsWith(".class")) {
+                        val owner = rel.removeSuffix(".class")
+                        annotated[owner] ?: Files.readAllBytes(file)
+                    } else {
+                        Files.readAllBytes(file)
+                    }
+                    Files.write(target, bytes)
+                }
+            }
+            return MergedStub(tmp)
+        } catch (t: Throwable) {
+            deleteRecursively(tmp)
+            throw t
+        }
+    }
+
+    private fun buildAarStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+        val tmp = Files.createTempFile("xlint-stub-", ".aar")
+        try {
+            ZipFile(source.toFile()).use { zip ->
+                ZipOutputStream(Files.newOutputStream(tmp)).use { out ->
+                    for (entry in zip.entries().asSequence().sortedBy { it.name }) {
+                        if (entry.isDirectory) {
+                            out.putNextEntry(ZipEntry(entry.name))
+                            out.closeEntry()
+                            continue
+                        }
+                        val bytes = if (entry.name == "classes.jar") {
+                            val classesIn = Files.createTempFile("xlint-aar-in-", ".jar")
+                            try {
+                                zip.getInputStream(entry).use { input ->
+                                    Files.copy(input, classesIn, StandardCopyOption.REPLACE_EXISTING)
+                                }
+                                val merged = buildJarStub(classesIn, annotated).path
+                                Files.readAllBytes(merged).also { Files.deleteIfExists(merged) }
+                            } finally {
+                                Files.deleteIfExists(classesIn)
+                            }
+                        } else {
+                            zip.getInputStream(entry).use { it.readAllBytes() }
+                        }
+                        val outEntry = ZipEntry(entry.name)
+                        outEntry.time = 0L
+                        out.putNextEntry(outEntry)
+                        out.write(bytes)
+                        out.closeEntry()
+                    }
+                }
+            }
+            return MergedStub(tmp)
+        } catch (t: Throwable) {
+            Files.deleteIfExists(tmp)
+            throw t
+        }
+    }
+
+    private fun writeClassesJar(classes: Map<String, ByteArray>): Path {
+        val tmp = Files.createTempFile("xlint-sdk-stub-", ".jar")
+        writeClassesJarTo(tmp, classes)
+        return tmp
+    }
+
+    private fun writeClassesJarTo(path: Path, classes: Map<String, ByteArray>) {
+        ZipOutputStream(Files.newOutputStream(path)).use { out ->
+            for ((owner, bytes) in classes) {
+                val entry = ZipEntry("$owner.class")
+                entry.time = 0L
+                out.putNextEntry(entry)
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+    }
+
+    private fun sha256OfClasses(classes: Map<String, ByteArray>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for ((owner, bytes) in classes) {
+            digest.update(owner.toByteArray(StandardCharsets.UTF_8))
+            digest.update(0)
+            digest.update(bytes)
+            digest.update(0)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256File(path: Path): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(path).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256Path(path: Path): String {
+        if (Files.isRegularFile(path)) return sha256File(path)
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.walk(path).use { stream ->
+            stream.filter { Files.isRegularFile(it) }
+                .sorted()
+                .forEach { file ->
+                    val rel = path.relativize(file).toString().replace('\\', '/')
+                    digest.update(rel.toByteArray(StandardCharsets.UTF_8))
+                    digest.update(0)
+                    digest.update(sha256File(file).toByteArray(StandardCharsets.UTF_8))
+                    digest.update(0)
+                }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun deleteRecursively(path: Path) {
+        if (!Files.exists(path)) return
+        Files.walk(path).use { stream ->
+            stream.sorted(Comparator.reverseOrder()).forEach { runCatching { Files.deleteIfExists(it) } }
+        }
+    }
+
+    private data class MergedStub(val path: Path)
+
+    private data class CachedResult(val path: Path, val cacheHit: Boolean)
+
+    private class StubMergeCache(private val root: Path) {
+        init {
+            Files.createDirectories(root)
+        }
+
+        fun getOrBuild(source: Path, stubJars: List<Path>, version: String, build: () -> MergedStub?): CachedResult? {
+            val key = keyFor(source, stubJars, version)
+            val name = if (Files.isDirectory(source)) "classes" else source.fileName.toString()
+            val target = root.resolve(key).resolve(name)
+            if (Files.exists(target)) return CachedResult(target, cacheHit = true)
+            val built = build() ?: return null
+            val entryDir = root.resolve(key)
+            Files.createDirectories(entryDir)
+            return try {
+                Files.move(built.path, target, StandardCopyOption.ATOMIC_MOVE)
+                CachedResult(target, cacheHit = false)
+            } catch (_: Exception) {
+                try {
+                    Files.move(built.path, target, StandardCopyOption.REPLACE_EXISTING)
+                    CachedResult(target, cacheHit = false)
+                } catch (e: IOException) {
+                    runCatching { deleteRecursively(built.path) }
+                    if (Files.exists(target)) CachedResult(target, cacheHit = true) else throw e
+                }
+            }
+        }
+
+        private fun keyFor(source: Path, stubJars: List<Path>, version: String): String {
+            val keyMaterial = buildString {
+                append(version).append('\n')
+                append(sha256Path(source)).append('\n')
+                for (jar in stubJars) append(sha256File(jar)).append('\n')
+            }
+            return sha256Hex(keyMaterial)
+        }
+
+        fun getOrBuildJar(key: String, fileName: String, build: () -> Path): CachedResult {
+            val target = root.resolve(key).resolve(fileName)
+            if (Files.isRegularFile(target)) return CachedResult(target, cacheHit = true)
+            val built = build()
+            val dir = root.resolve(key)
+            Files.createDirectories(dir)
+            try {
+                Files.move(built, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                try {
+                    Files.move(built, target, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) {
+                    runCatching { Files.deleteIfExists(built) }
+                    if (Files.isRegularFile(target)) return CachedResult(target, cacheHit = true)
+                    throw IOException("Unable to store $fileName in $target")
+                }
+            }
+            return CachedResult(target, cacheHit = false)
+        }
+
+        private fun sha256Hex(text: String): String =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray(StandardCharsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+    }
+}

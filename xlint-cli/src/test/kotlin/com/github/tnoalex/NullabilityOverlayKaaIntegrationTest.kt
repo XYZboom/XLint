@@ -3,10 +3,7 @@ package com.github.tnoalex
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.runner.NullabilityOverlayBuilder
 import com.github.tnoalex.specs.KotlinCompilerSpec
-import io.github.xyzboom.xlint.analysis.Element
-import io.github.xyzboom.xlint.analysis.JavaNullability
-import io.github.xyzboom.xlint.analysis.NullabilityFact
-import io.github.xyzboom.xlint.analysis.Subject
+import com.github.tnoalex.runner.StubFact
 import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.jetbrains.kotlin.analysis.api.types.KaType
@@ -52,26 +49,10 @@ class NullabilityOverlayKaaIntegrationTest {
         val originalJar = tempDir.resolve("lib-original.jar")
         packDirectory(classesDir, originalJar)
         val facts = listOf(
-            NullabilityFact(
-                Subject.JavaMethod("lib/Lib", "nonNull", "()Ljava/lang/String;"),
-                Element.Return,
-                value = JavaNullability.NONNULL,
-            ),
-            NullabilityFact(
-                Subject.JavaMethod("lib/Lib", "nullable", "()Ljava/lang/String;"),
-                Element.Return,
-                value = JavaNullability.NULLABLE,
-            ),
-            NullabilityFact(
-                Subject.JavaMethod("lib/Lib", "consume", "(Ljava/lang/String;)V"),
-                Element.Parameter(0),
-                value = JavaNullability.NONNULL,
-            ),
-            NullabilityFact(
-                Subject.JavaField("lib/Lib", "field", "Ljava/lang/String;"),
-                Element.Field,
-                value = JavaNullability.NONNULL,
-            ),
+            StubFact("lib/Lib", "nonNull", "()Ljava/lang/String;", "method", "return", null, "nonNull"),
+            StubFact("lib/Lib", "nullable", "()Ljava/lang/String;", "method", "return", null, "nullable"),
+            StubFact("lib/Lib", "consume", "(Ljava/lang/String;)V", "method", "parameter", 0, "nonNull"),
+            StubFact("lib/Lib", "field", "Ljava/lang/String;", "field", "field", null, "nonNull"),
         )
         val overlayJar = tempDir.resolve("overlay/lib-overlay.jar")
         val buildResult = NullabilityOverlayBuilder.buildJar(originalJar, facts, overlayJar)
@@ -138,11 +119,7 @@ class NullabilityOverlayKaaIntegrationTest {
             out.closeEntry()
         }
         val facts = listOf(
-            NullabilityFact(
-                Subject.JavaMethod("java/net/URI", "getUserInfo", "()Ljava/lang/String;"),
-                Element.Return,
-                value = JavaNullability.NULLABLE,
-            )
+            StubFact("java/net/URI", "getUserInfo", "()Ljava/lang/String;", "method", "return", null, "nullable")
         )
         val overlayJar = tempDir.resolve("jdk-uri-overlay.jar")
         NullabilityOverlayBuilder.buildJar(sourceJar, facts, overlayJar)
@@ -162,7 +139,7 @@ class NullabilityOverlayKaaIntegrationTest {
         )
         val compilerSpec = KotlinCompilerSpec(
             srcPath = kotlinDir,
-            classpath = listOf(kotlinDir, jspecifyJar),
+            classpath = listOf(kotlinDir, overlayJar, jspecifyJar),
             jdkHome = Path.of(System.getProperty("java.home")),
             kotlinStdLibPath = Path.of(
                 CharRange::class.java.protectionDomain.codeSource.location.toURI()

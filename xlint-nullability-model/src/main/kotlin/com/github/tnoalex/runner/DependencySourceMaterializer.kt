@@ -26,7 +26,7 @@ object DependencySourceMaterializer {
     }
 
     fun materializeRemoteGit(identity: RemoteGitIdentity, targetDir: Path) {
-        val url = DependencySourceSnapshotCache.normalizeRemoteGitUrl(identity.url)
+        val url = DependencySourceCache.normalizeRemoteGitUrl(identity.url)
         require(Regex("[0-9a-fA-F]{40}").matches(identity.commit)) {
             "Remote git identity must use a resolved commit SHA"
         }

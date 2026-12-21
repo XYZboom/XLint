@@ -12,8 +12,6 @@ import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.utils.StdOutErrWrapper
 import com.google.gson.Gson
 import io.github.xyzboom.xlint.XLintApplication
-import io.github.xyzboom.xlint.analysis.NullabilityFact
-import io.github.xyzboom.xlint.analysis.SnapshotFileAdapter
 import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator
 import java.io.File
 import java.nio.file.Files
@@ -51,23 +49,25 @@ object XLintRunner {
         val roots = (config.sourcePaths.ifEmpty { listOf(config.sourcePath) }).map { Path.of(it) }
         val primaryRoot = roots.first()
         val rawClasspath = config.classpath.map { Path.of(it) }
-        val configuredFacts = loadConfiguredFacts(config)
-        val overlay = NullabilityOverlayClasspath.prepare(
+        val stubJars = config.stubJars.map { Path.of(it) }
+        val stubResult = StubClasspathBuilder.prepare(
             classpath = rawClasspath,
-            facts = configuredFacts,
-            cache = NullabilityOverlayCache(
-                config.overlayCacheDir?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
-                    ?: NullabilityOverlayClasspath.defaultCacheDir()
-            ),
+            stubJars = stubJars,
+            cacheDir = config.overlayCacheDir?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+                ?: StubClasspathBuilder.defaultCacheDir(),
         )
-        val effectiveClasspath = overlay.classpath
-        if (overlay.overlaidEntries > 0 || overlay.stubJar != null) {
-            println(
-                "XLint nullability stub: ${overlay.overlaidEntries}/${rawClasspath.size} classpath entries, " +
-                    "${overlay.annotationsWritten} total annotations, ${overlay.cacheHits} cache hits" +
-                    (overlay.stubJar?.let { ", extra stub jar $it" } ?: "")
-            )
+        val effectiveClasspath = stubResult.classpath
+        val manifestPath = Path.of(config.resultOutPath).toAbsolutePath().parent
+            ?.resolve("xlint-kaa-input-manifest.json")
+        if (manifestPath != null) {
+            StubClasspathBuilder.writeInputManifest(manifestPath, roots, rawClasspath, stubResult, stubJars)
+            println("XLint KAA input manifest: $manifestPath")
         }
+        println(
+            "XLint stub classpath: ${stubResult.stubbedEntries}/${rawClasspath.size} entries stubbed, " +
+                "${stubResult.annotatedClasses} annotated classes, ${stubResult.cacheHits} cache hits" +
+                (stubResult.sdkStubJar?.let { ", sdk stub $it" } ?: "")
+        )
         val compilerSpec = KotlinCompilerSpec(
             srcPath = primaryRoot,
             classpath = effectiveClasspath,
@@ -79,8 +79,25 @@ object XLintRunner {
             kotlinStdLibPath = config.kotlinStdLibPath?.let { Path.of(it) }
                 ?: defaultKotlinStdLibPath(),
             disableCompilerLog = true,
-            jdkStubJar = overlay.stubJar,
+            jdkStubJar = stubResult.sdkStubJar,
         )
+        val analysisCacheKey = if (config.resultOutPath.isNotBlank()) {
+            AnalysisCache.key(config, roots, rawClasspath, stubJars, stubResult)
+        } else {
+            null
+        }
+        val analysisCacheRoot = AnalysisCache.defaultRoot(config)
+        if (analysisCacheKey != null) {
+            val cached = AnalysisCache.lookup(analysisCacheRoot, analysisCacheKey)
+            if (cached != null) {
+                if (config.resultFormats.isNotEmpty()) {
+                    AnalysisCache.restore(cached, Path.of(config.resultOutPath))
+                }
+                AnalysisCache.readConsole(cached)?.let { if (config.consoleReport) consoleOut.print(it) }
+                println("XLint KAA analysis cache hit: $analysisCacheKey")
+                return
+            }
+        }
         val formatterSpec = FormatterSpec(
             srcPathPrefix = config.sourcePathPrefix?.let { Path.of(it).toFile().canonicalPath }
                 ?: primaryRoot.toFile().canonicalPath,
@@ -131,8 +148,21 @@ object XLintRunner {
                 Reporter(reportSpec, context).report()
             }
         }
+        var consoleText: String? = null
         if (config.consoleReport) {
-            ConsoleReporter.report(context, consoleOut)
+            val buffer = java.io.ByteArrayOutputStream()
+            java.io.PrintStream(buffer, true, "UTF-8").use { stream ->
+                ConsoleReporter.report(context, stream)
+            }
+            consoleText = buffer.toString("UTF-8")
+            consoleOut.print(consoleText)
+        }
+        if (analysisCacheKey != null) {
+            val resultDir = if (config.resultFormats.isNotEmpty() && config.resultOutPath.isNotBlank()) {
+                Path.of(config.resultOutPath)
+            } else null
+            AnalysisCache.store(analysisCacheRoot, analysisCacheKey, resultDir, consoleText)
+            println("XLint stored KAA analysis cache: $analysisCacheKey")
         }
     }
 
@@ -164,39 +194,6 @@ object XLintRunner {
         }
     }
 
-    private fun loadConfiguredFacts(config: XLintRunConfig): List<NullabilityFact> {
-        val options = ArrayList<Map<String, String>>()
-        options += config.nullability.defaultBackend.options
-        options += config.nullability.scopedBackends.values.map { it.options }
-        val paths = LinkedHashSet<Path>()
-        for (optionMap in options) {
-            for (key in SNAPSHOT_OPTION_KEYS) {
-                val raw = optionMap[key]?.trim().orEmpty()
-                if (raw.isEmpty()) continue
-                if (key == "file") {
-                    paths.add(Path.of(raw))
-                } else {
-                    raw.split(File.pathSeparatorChar)
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                        .mapTo(paths) { Path.of(it) }
-                }
-            }
-        }
-        val facts = ArrayList<NullabilityFact>()
-        for (path in paths) {
-            if (!Files.isRegularFile(path)) continue
-            try {
-                facts += SnapshotFileAdapter(mapOf("file" to path.toString()))
-                    .loadSnapshot()
-                    .facts
-            } catch (e: Exception) {
-                throw IllegalStateException("Unable to read nullability snapshot $path", e)
-            }
-        }
-        return facts
-    }
-
     private fun defaultKotlinStdLibPath(): Path {
         val location = CharRange::class.java.protectionDomain?.codeSource?.location
             ?: error("Unable to locate kotlin-stdlib on the XLint runtime classpath")
@@ -211,10 +208,4 @@ object XLintRunner {
             )
     }
 
-    private val SNAPSHOT_OPTION_KEYS = listOf(
-        "file",
-        "libraryFiles",
-        "dependencySourceFiles",
-        "libraryModelFiles",
-    )
 }

@@ -3,18 +3,18 @@ package io.github.xyzboom.xlint.gradle
 import org.gradle.api.GradleException
 import java.io.File
 
-internal data class NullAwaySnapshotPlan(
+internal data class NullAwayStubPlan(
     val classDirs: List<File>,
     val classRecords: File,
 )
 
-internal object NullAwaySnapshotPlanner {
+internal object NullAwayStubPlanner {
     fun plan(
         classesDirs: Collection<File>,
         rootProjectDir: File,
         workRoot: File,
         relativeProjectPath: String,
-    ): NullAwaySnapshotPlan {
+    ): NullAwayStubPlan {
         val rootPath = rootProjectDir.toPath()
         val classDirs = classesDirs.mapNotNull { dir ->
             val path = dir.toPath()
@@ -27,7 +27,7 @@ internal object NullAwaySnapshotPlanner {
         }.sortedBy { it.absolutePath }
         if (classDirs.isEmpty()) {
             throw GradleException(
-                "No annotated class directories found for the NullAwayAnnotator snapshot; " +
+                "No annotated class directories found for the NullAwayAnnotator stub; " +
                     "configure xlint.nullAwayAnnotator.classesDirs or check buildCommand"
             )
         }
@@ -46,6 +46,6 @@ internal object NullAwaySnapshotPlanner {
                     "${copiedProjectDir.absolutePath}; check xlint.nullAwayAnnotator.buildCommand " +
                     "and AnnotatorScanner configuration"
             )
-        return NullAwaySnapshotPlan(classDirs, classRecords)
+        return NullAwayStubPlan(classDirs, classRecords)
     }
 }

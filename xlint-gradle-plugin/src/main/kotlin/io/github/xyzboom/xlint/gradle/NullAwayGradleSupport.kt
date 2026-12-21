@@ -21,17 +21,17 @@ internal class NullAwayGradleSupport(
 ) : AnalyzerSupport {
     private val annotatorExtension get() = extension.nullAwayAnnotator
     private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
-    private var sourceSnapshotTask: TaskProvider<NullAwaySnapshotTask>? = null
+    private var sourceStubTask: TaskProvider<NullAwayStubTask>? = null
     private var dependencySourceTask: TaskProvider<NullAwayDependencySourcesTask>? = null
     override fun configure() {
         annotatorExtension.outputDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator")
         )
-        annotatorExtension.snapshotFile.convention(
-            annotatorExtension.outputDir.file("snapshot.json")
+        annotatorExtension.stubFile.convention(
+            annotatorExtension.outputDir.file("stub.jar")
         )
-        annotatorExtension.libraryModelsSnapshotFile.convention(
-            annotatorExtension.outputDir.file("library-models.json")
+        annotatorExtension.libraryModelsStubFile.convention(
+            annotatorExtension.outputDir.file("library-models-stub.jar")
         )
         annotatorExtension.kotlinSkeletonJar.convention(
             annotatorExtension.outputDir.file("kotlin-skeleton/skeleton.jar")
@@ -42,8 +42,8 @@ internal class NullAwayGradleSupport(
         annotatorExtension.cacheDir.convention(
             project.layout.dir(project.provider { NullAwaySourceCache.defaultRoot().toFile() })
         )
-        annotatorExtension.dependencySourceSnapshotDir.convention(
-            annotatorExtension.outputDir.dir("dependency-sources")
+        annotatorExtension.dependencySourceStubDir.convention(
+            annotatorExtension.outputDir.dir("dependency-source-stubs")
         )
         val defaultAnnotatedClasses = project.provider {
             val dirs = LinkedHashSet<Any>()
@@ -163,19 +163,19 @@ internal class NullAwayGradleSupport(
             },
         )
 
-        sourceSnapshotTask = project.tasks.register(
-            "nullAwaySnapshot",
-            NullAwaySnapshotTask::class.java,
-            org.gradle.api.Action { task: NullAwaySnapshotTask ->
+        sourceStubTask = project.tasks.register(
+            "nullAwayStub",
+            NullAwayStubTask::class.java,
+            org.gradle.api.Action { task: NullAwayStubTask ->
                 task.group = "verification"
                 task.description =
-                    "Converts NullAwayAnnotator output into an XAP nullability snapshot"
+                    "Converts NullAwayAnnotator output into an annotated nullability stub JAR"
                 task.toolClasspath.from(xlintToolClasspath)
                 task.classesDirs.from(annotatorExtension.classesDirs)
                 task.rootProjectDir.set(project.rootProject.layout.projectDirectory)
                 task.projectPathFromRoot.set(relativePathFromRoot)
                 task.workDir.set(annotatorExtension.outputDir.dir("work"))
-                task.outputFile.set(annotatorExtension.snapshotFile)
+                task.outputFile.set(annotatorExtension.stubFile)
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
@@ -193,7 +193,7 @@ internal class NullAwayGradleSupport(
             org.gradle.api.Action { task: NullAwayDependencySourcesTask ->
                 task.group = "verification"
                 task.description =
-                    "Recursively analyzes open-source dependency sources with NullAwayAnnotator and caches snapshots"
+                    "Recursively analyzes open-source dependency sources with NullAwayAnnotator and caches stub JARs"
                 task.toolClasspath.from(xlintToolClasspath)
                 task.annotatorClasspath.from(nullAwayAnnotatorClasspath)
                 task.compileClasspath.from(collectedDependencies.map { it.compileClasspath })
@@ -216,7 +216,7 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.workDir.set(annotatorExtension.outputDir.dir("dependency-work"))
-                task.outputDir.set(annotatorExtension.dependencySourceSnapshotDir)
+                task.outputDir.set(annotatorExtension.dependencySourceStubDir)
                 task.onlyIf {
                     annotatorExtension.enabled.get() &&
                         annotatorExtension.dependencySourceAnalysis.get() &&
@@ -232,7 +232,7 @@ internal class NullAwayGradleSupport(
             org.gradle.api.Action { task: NullAwayLibraryModelsTask ->
                 task.group = "verification"
                 task.description =
-                    "Converts NullAway JDK/library models into an XAP nullability snapshot"
+                    "Converts NullAway JDK/library models into an annotated nullability stub JAR"
                 task.toolClasspath.from(xlintToolClasspath)
                 // DefaultLibraryModels contains Android/AndroidX/Support-library
                 // entries; the converter resolves their JVM descriptors from
@@ -247,7 +247,7 @@ internal class NullAwayGradleSupport(
                         libraryLookupAarDir,
                     )
                 })
-                task.outputFile.set(annotatorExtension.libraryModelsSnapshotFile)
+                task.outputFile.set(annotatorExtension.libraryModelsStubFile)
                 task.javaVersion.set(project.providers.systemProperty("java.version"))
                 task.onlyIf { annotatorExtension.libraryModels.get() }
             },
@@ -255,12 +255,12 @@ internal class NullAwayGradleSupport(
     }
 
     override fun applyTaskDependencies(task: TaskProvider<out Task>) {
-        if (!extension.enabled.get() || !usesNullAwayBackend()) return
+        if (!extension.enabled.get()) return
         if (annotatorExtension.libraryModels.get()) {
             libraryModelsTask?.let { modelsTask -> task.configure { it.dependsOn(modelsTask) } }
         }
         if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
-            sourceSnapshotTask?.let { snapshotTask -> task.configure { it.dependsOn(snapshotTask) } }
+            sourceStubTask?.let { stubTask -> task.configure { it.dependsOn(stubTask) } }
         }
         if (annotatorExtension.enabled.get() &&
             annotatorExtension.dependencySourceAnalysis.get() &&
@@ -268,73 +268,14 @@ internal class NullAwayGradleSupport(
         ) {
             dependencySourceTask?.let { dependencyTask -> task.configure { it.dependsOn(dependencyTask) } }
         }
-        // Upstream sibling-module Java snapshots are merged into this
+        // Upstream sibling-module Java stubs are provided to this
         // project's nullability backend (the `libraryFiles` option). Wire the
         // matching snapshot tasks without introducing cycles: only direct
         // project dependencies are followed.
         project.gradle.projectsEvaluated {
             for (upstream in upstreamProjectDependencies()) {
-                val snapshotTask = upstream.tasks.findByName("nullAwaySnapshot") ?: continue
-                task.configure { it.dependsOn(snapshotTask) }
-            }
-        }
-    }
-
-    private fun usesNullAwayBackend(): Boolean {
-        if (extension.nullabilityBackend.get().trim() == BACKEND_ID) return true
-        if (extension.nullabilityBackends.get().values.any { it.trim() == BACKEND_ID }) return true
-        return extension.externalAnalyzers.any { it.backendId.orNull?.trim() == BACKEND_ID }
-    }
-
-    override fun enrichBackendOptions(backendId: String, options: MutableMap<String, String>) {
-        if (backendId != BACKEND_ID) return
-        if (annotatorExtension.enabled.get() &&
-            !annotatorExtension.buildCommand.orNull.isNullOrBlank() &&
-            !options.containsKey(OPTION_FILE)
-        ) {
-            val sourceSnapshotFile = annotatorExtension.snapshotFile.get().asFile
-            if (sourceSnapshotFile.isFile) {
-                options[OPTION_FILE] = sourceSnapshotFile.absolutePath
-            }
-        }
-        if (!options.containsKey(OPTION_JAR_INFER)) {
-            options[OPTION_JAR_INFER] = annotatorExtension.jarInfer.get().toString()
-        }
-        if (!options.containsKey(OPTION_JAR_INFER_CACHE)) {
-            options[OPTION_JAR_INFER_CACHE] = annotatorExtension.jarInferCacheDir
-                .get().asFile.absolutePath
-        }
-        val libraryFiles = LinkedHashSet<File>()
-        libraryFiles.addAll(
-            annotatorExtension.librarySnapshots.files.filter { it.exists() }
-        )
-        libraryFiles.addAll(upstreamProjectSnapshotFiles())
-        val sortedLibraryFiles = libraryFiles.sortedBy { it.absolutePath }
-        if (sortedLibraryFiles.isNotEmpty() && !options.containsKey(OPTION_LIBRARY_FILES)) {
-            options[OPTION_LIBRARY_FILES] = sortedLibraryFiles.joinToString(File.pathSeparator) {
-                it.absolutePath
-            }
-        }
-        if (annotatorExtension.libraryModels.get()) {
-            val libraryModelsFile = annotatorExtension.libraryModelsSnapshotFile.get().asFile
-            if (libraryModelsFile.isFile && !options.containsKey(OPTION_LIBRARY_MODEL_FILES)) {
-                options[OPTION_LIBRARY_MODEL_FILES] = libraryModelsFile.absolutePath
-            }
-        }
-        if (annotatorExtension.dependencySourceAnalysis.get() &&
-            !options.containsKey(OPTION_DEPENDENCY_SOURCE_FILES)
-        ) {
-            val dependencyDir = annotatorExtension.dependencySourceSnapshotDir.get().asFile
-            val dependencyFiles = dependencyDir
-                .takeIf { it.isDirectory }
-                ?.listFiles()
-                .orEmpty()
-                .filter { it.isFile && it.extension == "json" }
-                .sortedBy { it.absolutePath }
-            if (dependencyFiles.isNotEmpty()) {
-                options[OPTION_DEPENDENCY_SOURCE_FILES] = dependencyFiles.joinToString(File.pathSeparator) {
-                    it.absolutePath
-                }
+                val stubTask = upstream.tasks.findByName("nullAwayStub") ?: continue
+                task.configure { it.dependsOn(stubTask) }
             }
         }
     }
@@ -431,7 +372,7 @@ internal class NullAwayGradleSupport(
     /**
      * Kotlin-only upstream modules often have no Java compile target; their
      * annotator run fails with "AnnotatorScanner is not configured", and a hard
-     * task dependency would skip this module's analysis. Only merge snapshots
+     * task dependency would skip this module's analysis. Only merge stubs
      * from sibling modules that actually have Java sources.
      */
     private fun hasJavaSources(project: Project): Boolean {
@@ -440,26 +381,39 @@ internal class NullAwayGradleSupport(
         return javaRoot.walkTopDown().any { it.isFile && it.name.endsWith(".java") }
     }
 
-    private fun upstreamProjectSnapshotFiles(): List<File> {
+    private fun upstreamProjectStubFiles(): List<File> {
         return upstreamProjectDependencies().mapNotNull { upstream ->
             val upstreamExtension = upstream.extensions.findByType(XLintExtension::class.java)
                 ?: return@mapNotNull null
             if (!upstreamExtension.enabled.get() || !upstreamExtension.nullAwayAnnotator.enabled.get()) {
                 return@mapNotNull null
             }
-            val file = upstreamExtension.nullAwayAnnotator.snapshotFile.get().asFile
+            val file = upstreamExtension.nullAwayAnnotator.stubFile.get().asFile
             file.takeIf { it.isFile }
         }
     }
 
-    override fun applyScopeFallback(
-        scopedIds: MutableMap<String, String>,
-        scopedOptions: MutableMap<String, MutableMap<String, String>>,
-    ) {
-        if (scopedIds["source"] == BACKEND_ID && !scopedIds.containsKey("jar")) {
-            scopedIds["jar"] = BACKEND_ID
-            scopedOptions["jar"] = LinkedHashMap(scopedOptions["source"].orEmpty())
+    override fun stubJars(): List<File> {
+        val result = LinkedHashSet<File>()
+        if (annotatorExtension.enabled.get() && annotatorExtension.libraryModels.get()) {
+            annotatorExtension.libraryModelsStubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
         }
+        if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
+            annotatorExtension.stubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
+            for (upstream in upstreamProjectDependencies()) {
+                val upstreamExtension = upstream.extensions.findByType(XLintExtension::class.java) ?: continue
+                upstreamExtension.nullAwayAnnotator.stubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
+            }
+        }
+        if (annotatorExtension.enabled.get() && annotatorExtension.dependencySourceAnalysis.get()) {
+            val dir = annotatorExtension.dependencySourceStubDir.orNull?.asFile
+            dir?.takeIf { it.isDirectory }?.listFiles()
+                ?.filter { it.isFile && it.extension == "jar" }
+                ?.sortedBy { it.absolutePath }
+                ?.forEach(result::add)
+        }
+        result.addAll(annotatorExtension.libraryStubs.files.filter { it.isFile })
+        return result.sortedBy { it.absolutePath }
     }
 
     companion object {
@@ -470,8 +424,8 @@ internal class NullAwayGradleSupport(
         const val OPTION_LIBRARY_FILES = "libraryFiles"
         const val OPTION_DEPENDENCY_SOURCE_FILES = "dependencySourceFiles"
         const val OPTION_LIBRARY_MODEL_FILES = "libraryModelFiles"
-        const val SNAPSHOT_CONVERTER_MAIN_CLASS =
-            "com.github.tnoalex.runner.NullAwayAnnotatorSnapshotConverter"
+        const val STUB_CONVERTER_MAIN_CLASS =
+            "com.github.tnoalex.runner.NullAwayAnnotatorStubConverter"
         const val LIBRARY_MODELS_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
     }

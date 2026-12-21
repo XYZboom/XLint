@@ -7,6 +7,7 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
@@ -23,9 +24,10 @@ import javax.inject.Inject
 /**
  * Recursively discovers open-source/git/Maven dependency sources, runs the
  * NullAwayAnnotator source pipeline for those that provide a sources JAR, and
- * caches the resulting XAP snapshots. Dependencies without a sources artifact
+ * caches the resulting annotated stub JARs. Dependencies without a sources artifact
  * are logged and left to the existing bytecode JarInfer fallback.
  */
+@CacheableTask
 abstract class NullAwayDependencySourcesTask : DefaultTask() {
     @get:Classpath
     abstract val toolClasspath: ConfigurableFileCollection
@@ -119,7 +121,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         }
         val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
         val converterFingerprint = if (useCache.get()) {
-            NullAwaySnapshotConverterFingerprint.compute(toolClasspath.files)
+            NullAwayStubConverterFingerprint.compute(toolClasspath.files)
         } else {
             "cache-disabled"
         }
@@ -134,13 +136,13 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                 .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
             val fingerprint = fingerprint(coordinate, compileFiles, converterFingerprint)
-            val target = File(outputRoot, safeName(coordinate) + ".json")
+            val target = File(outputRoot, safeName(coordinate) + ".jar")
             if (useCache.get()) {
                 val cached = cache.lookup(identity, fingerprint)
                 if (cached != null) {
                     Files.copy(cached, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                     logger.lifecycle(
-                        "NullAway dependency source cache hit for $coordinate; skipping source compile/analysis"
+                        "NullAway dependency source stub cache hit for $coordinate; skipping source compile/analysis"
                     )
                     continue
                 }
@@ -199,8 +201,8 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         val annotatedPackages = packages.sorted().joinToString(",").ifEmpty { "*" }
         writeHarness(staging, compileFiles, annotatedPackages, coordinate)
 
-        val snapshotFile = File(workRoot, "snapshot.json")
-        snapshotFile.delete()
+        val stubFile = File(workRoot, "stub.jar")
+        stubFile.delete()
         NullAwayAnnotatorRunner.run(
             execOperations = execOperations,
             annotatorJar = annotatorJar,
@@ -221,28 +223,26 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             .maxByOrNull { it.lastModified() }
             ?: throw GradleException("AnnotatorScanner did not write class_records.tsv")
         val args = mutableListOf(
-            snapshotFile.absolutePath,
-            "--analyzed-classes",
-            classRecords.absolutePath,
+            stubFile.absolutePath,
             classesDir.absolutePath,
         )
         execOperations.javaexec { spec ->
             spec.setClasspath(toolClasspath)
-            spec.mainClass.set(NullAwayGradleSupport.SNAPSHOT_CONVERTER_MAIN_CLASS)
+            spec.mainClass.set(NullAwayGradleSupport.STUB_CONVERTER_MAIN_CLASS)
             spec.args(args)
         }
-        if (!snapshotFile.isFile) {
-            throw GradleException("NullAwayAnnotator snapshot converter produced no output")
+        if (!stubFile.isFile) {
+            throw GradleException("NullAwayAnnotator stub converter produced no output")
         }
-        val snapshotJson = snapshotFile.readText()
+        val artifact = stubFile.readBytes()
         if (useCache.get()) {
-            val stored = cache.store(identity, fingerprint, snapshotJson)
+            val stored = cache.store(identity, fingerprint, artifact)
             Files.copy(stored, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             logger.lifecycle(
-                "Stored NullAway dependency source cache for $coordinate: ${cache.entryDir(identity, fingerprint)}"
+                "Stored NullAway dependency source stub cache for $coordinate: ${cache.entryDir(identity, fingerprint)}"
             )
         } else {
-            Files.copy(snapshotFile.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            Files.copy(stubFile.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
@@ -385,7 +385,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             converterFingerprint,
         ).joinToString("\u0000")
         return NullAwaySourceCacheFingerprint(
-            protocolVersion = "0.1",
+            cacheFormatVersion = "stub-1",
             nullAwayVersion = nullAwayVersion.get(),
             annotatorVersion = annotatorVersion.get(),
             errorProneVersion = errorProneVersion.get(),

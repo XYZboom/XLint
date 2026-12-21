@@ -18,7 +18,7 @@ import javax.inject.Inject
 
 /**
  * Runs NullAwayAnnotator on a disposable copy of the root project and leaves
- * the annotated compiled classes in the copy for [NullAwaySnapshotTask].
+ * the annotated compiled classes in the copy for [NullAwayStubTask].
  *
  * A copy is required because NullAwayAnnotator repeatedly invokes the target
  * build command and mutates Java sources in place. Running that nested build
@@ -91,8 +91,8 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
         }
         if (cacheIdentity != null) {
             val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
-            val cachedSnapshot = cache.lookup(cacheIdentity, cacheFingerprint.get())
-            if (cachedSnapshot != null) {
+            val cachedStub = cache.lookup(cacheIdentity, cacheFingerprint.get())
+            if (cachedStub != null) {
                 logger.lifecycle(
                     "NullAwayAnnotator cache hit for ${cacheIdentity.source} @ ${cacheIdentity.commit}; " +
                         "skipping project copy and build command"

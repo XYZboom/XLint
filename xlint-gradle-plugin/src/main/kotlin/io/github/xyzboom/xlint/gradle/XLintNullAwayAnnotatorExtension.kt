@@ -21,7 +21,7 @@ import javax.inject.Inject
  * applies this plugin.
  */
 abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: ObjectFactory) {
-    /** Enables Java source nullability analysis via `nullAwayAnnotate`/`nullAwaySnapshot` (default: true). */
+    /** Enables Java source nullability analysis via `nullAwayAnnotate`/`nullAwayStub` (default: true). */
     val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 
     /** NullAwayAnnotator (`annotator-core`) version resolved from repositories. */
@@ -38,8 +38,8 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     /** Root output directory; defaults to `build/nullaway-annotator`. */
     val outputDir: DirectoryProperty = objects.directoryProperty()
 
-    /** Snapshot JSON file consumed by the `nullaway` backend. */
-    val snapshotFile: RegularFileProperty = objects.fileProperty()
+    /** Annotated stub JAR produced from the project Java analysis. */
+    val stubFile: RegularFileProperty = objects.fileProperty()
 
     /**
      * Compiled class directories produced by [buildCommand] and containing
@@ -98,17 +98,17 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val libraryModels: Property<Boolean> =
         objects.property(Boolean::class.java).convention(true)
 
-    /** Snapshot JSON produced by `nullAwayLibraryModels`; defaults to `outputDir/library-models.json`. */
-    val libraryModelsSnapshotFile: RegularFileProperty = objects.fileProperty()
+    /** Stub JAR produced by `nullAwayLibraryModels`. */
+    val libraryModelsStubFile: RegularFileProperty = objects.fileProperty()
 
     /**
-     * Cache directory for source-level NullAway snapshots. Defaults to
+     * Cache directory for source-level NullAway stub JARs. Defaults to
      * `~/.xlint/nullaway-source-models` (resolved from `user.home`, with no
      * platform-specific `~` path).
      */
     val cacheDir: DirectoryProperty = objects.directoryProperty()
 
-    /** Use the persistent source snapshot cache (default: true). */
+    /** Use the persistent source stub cache (default: true). */
     val useCache: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 
     /**
@@ -120,13 +120,12 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val dependencySourceAnalysis: Property<Boolean> =
         objects.property(Boolean::class.java).convention(true)
 
-    /** Output directory for dependency source snapshots. */
-    val dependencySourceSnapshotDir: DirectoryProperty = objects.directoryProperty()
+    /** Output directory for dependency source stub JARs. */
+    val dependencySourceStubDir: DirectoryProperty = objects.directoryProperty()
 
     /**
-     * Optional XAP snapshot files from JDK/library/external-annotation
-     * converters. They are merged into the Gradle-only `nullaway` backend with
-     * lower priority than the project source snapshot.
+     * Optional annotated stub JAR files from JDK/library/external-annotation
+     * converters, supplied directly to KAA.
      */
-    val librarySnapshots: ConfigurableFileCollection = objects.fileCollection()
+    val libraryStubs: ConfigurableFileCollection = objects.fileCollection()
 }

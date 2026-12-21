@@ -27,17 +27,6 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
     val includeFiles: ListProperty<String> =
         objects.listProperty(String::class.java).convention(emptyList())
 
-    /** Global nullability backend id (`default`, `source`, `jar-infer`; Gradle-only `nullaway`). */
-    val nullabilityBackend: Property<String> = objects.property(String::class.java).convention("default")
-
-    /** Per-scope backend ids, for example `jar` -> `jar-infer`, `source` -> `source`. */
-    val nullabilityBackends: MapProperty<String, String> =
-        objects.mapProperty(String::class.java, String::class.java)
-
-    /** Backend-specific options; scope can be encoded in the key, e.g. `jar:cacheDir`. */
-    val nullabilityBackendOptions: MapProperty<String, String> =
-        objects.mapProperty(String::class.java, String::class.java)
-
     /** Console diagnostics and exported report formats. */
     val report: XLintReportExtension = objects.newInstance(XLintReportExtension::class.java)
 
@@ -45,7 +34,7 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
         action.execute(report)
     }
 
-    /** Gradle-only NullAwayAnnotator task and snapshot converter configuration. */
+    /** Gradle-only NullAwayAnnotator task and annotated stub converter configuration. */
     val nullAwayAnnotator: XLintNullAwayAnnotatorExtension =
         objects.newInstance(XLintNullAwayAnnotatorExtension::class.java)
 
@@ -99,8 +88,8 @@ abstract class XLintExtension @Inject constructor(objects: ObjectFactory) {
 
     /**
      * Gradle-only analyzer contributions. Other Gradle plugins can register
-     * analyzer tasks and their outputs/backend options here; `xlintCheck`
-     * automatically depends on them and forwards their configuration to XLint.
+     * analyzer tasks and their output files here; `xlintCheck` automatically
+     * depends on them and treats their outputs as inputs.
      */
     val externalAnalyzers: NamedDomainObjectContainer<XLintAnalyzerSpec> =
         objects.domainObjectContainer(XLintAnalyzerSpec::class.java) { name ->
