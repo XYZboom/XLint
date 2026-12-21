@@ -30,6 +30,7 @@ class XLintGradlePlugin : Plugin<Project> {
         val extension = project.extensions.create("xlint", XLintExtension::class.java)
         extension.report.outputDir.convention(project.layout.buildDirectory.dir("reports/xlint"))
         extension.toolVersion.convention(defaultToolVersion())
+        AndroidVariantCompileTasks.register(project)
 
         // Keep the XLint runtime (KAA/compiler/IntelliJ classes) off the
         // Gradle daemon's plugin classpath; the runner runs in a separate JVM.
@@ -115,6 +116,9 @@ class XLintGradlePlugin : Plugin<Project> {
                         for (configuration in AndroidSourceSetSupport.analysisConfigurations(project)) {
                             task.dependsOn(configuration)
                         }
+                        task.dependsOn(project.provider {
+                            selectJavaCompileTasks(project, extension)
+                        })
                     }
                 })
             }
@@ -268,6 +272,7 @@ class XLintGradlePlugin : Plugin<Project> {
                 project,
                 extension.sourceSet.get(),
                 aarOutDir,
+                extension.variant.orNull,
             )
             if (androidInputs != null) {
                 sourceDirs.addAll(androidInputs.sourceDirs)
@@ -292,12 +297,6 @@ class XLintGradlePlugin : Plugin<Project> {
         val kotlinExtension = sourceSet.extensions.findByName("kotlin")
         if (kotlinExtension is SourceDirectorySet) {
             kotlinExtension.srcDirs.filter { it.exists() && it.isDirectory }.forEach(dirs::add)
-        }
-        // Also support projects without the Kotlin Gradle plugin explicitly
-        // attaching a `kotlin` directory set to the source set.
-        val conventional = project.file("src/${sourceSet.name}/kotlin")
-        if (conventional.exists() && conventional.isDirectory) {
-            dirs.add(conventional)
         }
         return dirs.toList()
     }

@@ -7,11 +7,15 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
@@ -67,12 +71,13 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     abstract val cacheFingerprint: Property<String>
 
     /**
-     * Java source files contributed by Gradle's JavaCompile tasks, including
-     * generated sources configured by the build (for example AGP generated
-     * BuildConfig/ViewBinding sources). Resolved from build tasks rather than
-     * hard-coded build-directory paths.
+     * Java source files contributed by the selected Gradle JavaCompile task(s),
+     * including generated sources configured by the build (for example AGP
+     * generated BuildConfig/ViewBinding sources).
      */
-    @get:Internal
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:IgnoreEmptyDirectories
     abstract val generatedSourceFiles: ConfigurableFileCollection
 
     @get:InputFile
@@ -93,6 +98,17 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
         val jar = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
         val workRoot = workDir.get().asFile
         val projectRoot = rootProjectDir.get().asFile
+        val generatedSources = generatedSourceFiles.files
+        val rootPath = projectRoot.toPath().toAbsolutePath().normalize()
+        for (file in generatedSources) {
+            if (!file.isFile) continue
+            val path = file.toPath().toAbsolutePath().normalize()
+            if (!path.startsWith(rootPath)) {
+                logger.warn(
+                    "XLint: generated source outside project root is not copied: ${file.absolutePath}"
+                )
+            }
+        }
         val cacheIdentity = if (useCache.get()) {
             NullAwayLocalGitIdentity.resolve(projectRoot.toPath())
         } else {
@@ -128,7 +144,7 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
                 .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
             kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
-            extraSourceFiles = generatedSourceFiles.files,
+            extraSourceFiles = generatedSources,
         )
     }
 
