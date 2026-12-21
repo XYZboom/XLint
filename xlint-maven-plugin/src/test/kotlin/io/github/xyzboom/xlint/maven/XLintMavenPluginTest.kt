@@ -14,7 +14,9 @@ import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
 import javax.xml.parsers.DocumentBuilderFactory
+import org.apache.maven.model.Build
 import org.apache.maven.plugin.MojoExecutionException
+import org.apache.maven.project.MavenProject
 
 class XLintMavenPluginTest {
     @Test
@@ -25,7 +27,7 @@ class XLintMavenPluginTest {
         assertEquals("xlint", doc.getElementsByTagName("goalPrefix").item(0).textContent)
         val goals = doc.getElementsByTagName("goal")
         val names = (0 until goals.length).map { goals.item(it).textContent }.toSet()
-        assertEquals(setOf("check", "library-models"), names)
+        assertEquals(setOf("check", "library-models", "annotate", "stub"), names)
     }
 
     @Test
@@ -110,6 +112,20 @@ class XLintMavenPluginTest {
         assertEquals(
             "18",
             XLintMavenInputs.defaultJvmTarget("18", projectProps, userProps, null),
+        )
+    }
+
+
+    @Test
+    fun `discovers local generated stub jars`(@TempDir tempDir: Path) {
+        val annotatorDir = Files.createDirectories(tempDir.resolve("nullaway-annotator")).toFile()
+        val stub = Files.write(File(annotatorDir, "stub.jar").toPath(), byteArrayOf(0x50, 0x4b)).toFile()
+        val project = MavenProject().apply {
+            build = Build().apply { directory = tempDir.toFile().absolutePath }
+        }
+        assertEquals(
+            listOf(stub.canonicalPath),
+            XLintMavenInputs.collectDefaultStubJars(project, null, false).map { it.canonicalPath },
         )
     }
 
