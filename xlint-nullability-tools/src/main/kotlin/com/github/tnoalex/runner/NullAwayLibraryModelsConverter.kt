@@ -545,12 +545,17 @@ object NullAwayLibraryModelsConverter {
         if (colon <= 0) return
         val ownerName = signature.substring(0, colon)
         val methodPart = signature.substring(colon + 1)
-        val parsed = parseFullMethodSignature(methodPart) ?: return
         val owner = index.resolveClass(ownerName) ?: return
-        val descriptor = resolveAstubxMethodDescriptor(owner, parsed, index) ?: return
+        val parsed = parseFullMethodSignature(methodPart)
+            ?: parseDefaultMethodSignature(methodPart)?.takeIf {
+                resolveAstubxMethodName(owner, it.name) == "<init>"
+            }
+            ?: return
+        val methodName = resolveAstubxMethodName(owner, parsed.name)
+        val descriptor = resolveAstubxMethodDescriptor(owner, parsed, index, methodName) ?: return
         if (parameterIndex < 0) {
             if (!isReferenceDescriptor(descriptor.substringAfter(')'))) return
-            facts.record(methodFact(owner, parsed.name, descriptor, "return", null, value))
+            facts.record(methodFact(owner, methodName, descriptor, "return", null, value))
             return
         }
         val parameterDescriptors = parsed.parameterTypes.map {
@@ -559,20 +564,21 @@ object NullAwayLibraryModelsConverter {
         if (parameterIndex >= parameterCount(descriptor)) return
         val parameterDescriptor = parameterDescriptors.getOrNull(parameterIndex) ?: return
         if (!isReferenceDescriptor(parameterDescriptor)) return
-        facts.record(methodFact(owner, parsed.name, descriptor, "parameter", parameterIndex, value))
+        facts.record(methodFact(owner, methodName, descriptor, "parameter", parameterIndex, value))
     }
 
     private fun resolveAstubxMethodDescriptor(
         owner: String,
         parsed: ParsedMethod,
         index: ClasspathIndex,
+        methodName: String = resolveAstubxMethodName(owner, parsed.name),
     ): String? {
         val parameterDescriptors = parsed.parameterTypes.map {
             descriptorFor(it, parsed.typeVariables, index) ?: return null
         }
         val expectedParameters = parameterDescriptors.joinToString("")
         val candidates = index.methods(owner).filter { method ->
-            method.name == parsed.name &&
+            method.name == methodName &&
                 method.descriptor.substring(1, method.descriptor.indexOf(')')) == expectedParameters
         }
         if (candidates.isEmpty()) return null
@@ -582,6 +588,18 @@ object NullAwayLibraryModelsConverter {
         val computedReturn = descriptorFor(parsed.returnType, parsed.typeVariables, index)
         return pool.firstOrNull { it.descriptor.substringAfter(')') == computedReturn }?.descriptor
             ?: pool.firstOrNull()?.descriptor
+    }
+
+    private fun resolveAstubxMethodName(owner: String, parsedName: String): String {
+        if (parsedName == "<init>") return "<init>"
+        val ownerLast = owner.substringAfterLast('/')
+        val ownerSimple = ownerLast.substringAfterLast('$')
+        val ownerDotted = ownerLast.replace('$', '.')
+        return if (parsedName == ownerLast || parsedName == ownerSimple || parsedName == ownerDotted) {
+            "<init>"
+        } else {
+            parsedName
+        }
     }
 
     private fun addNullableFieldFact(

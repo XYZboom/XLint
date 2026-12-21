@@ -21,7 +21,7 @@ class NullabilityOverlayClasspathTest {
     lateinit var tempDir: Path
 
     @Test
-    fun `replaces matching jar with cached overlay and leaves others untouched`() {
+    fun `replaces every classpath entry with stubs`() {
         val javaDir = tempDir.resolve("java/lib")
         Files.createDirectories(javaDir)
         val source = javaDir.resolve("Lib.java")
@@ -65,12 +65,13 @@ class NullabilityOverlayClasspathTest {
             facts = facts,
             cache = cache,
         )
-        assertEquals(1, first.overlaidEntries)
+        assertEquals(2, first.overlaidEntries)
         assertEquals(1, first.annotationsWritten)
         assertEquals(0, first.cacheHits)
         assertNotEquals(jar, first.classpath[0])
         assertTrue(Files.isRegularFile(first.classpath[0]))
-        assertEquals(untouched, first.classpath[1])
+        assertNotEquals(untouched, first.classpath[1])
+        assertTrue(Files.isRegularFile(first.classpath[1]))
         assertEquals(originalHash, sha256(jar))
 
         val second = NullabilityOverlayClasspath.prepare(
@@ -78,8 +79,28 @@ class NullabilityOverlayClasspathTest {
             facts = facts,
             cache = cache,
         )
-        assertEquals(1, second.cacheHits)
+        assertEquals(2, second.cacheHits)
         assertEquals(first.classpath, second.classpath)
+    }
+
+    @Test
+    fun `creates an annotated stub jar for facts whose class is not on the classpath`() {
+        val facts = listOf(
+            NullabilityFact(
+                Subject.JavaMethod("java/net/URI", "getUserInfo", "()Ljava/lang/String;"),
+                Element.Return,
+                value = JavaNullability.NULLABLE,
+            )
+        )
+        val cache = NullabilityOverlayCache(tempDir.resolve("overlay-cache"))
+        val result = NullabilityOverlayClasspath.prepare(
+            classpath = emptyList(),
+            facts = facts,
+            cache = cache,
+        )
+        val stubJar = result.stubJar
+        assertTrue(stubJar != null && Files.isRegularFile(stubJar))
+        assertEquals(stubJar, result.classpath.first())
     }
 
     private fun sha256(path: Path): String {

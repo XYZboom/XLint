@@ -175,6 +175,7 @@ class StandaloneCompilerEnvironmentContext(
                     buildKtSdkModule {
                         libraryName = "jdk"
                         platform = targetPlatform
+                        compilerSpec.jdkStubJar?.let { addBinaryRoot(it.toAbsolutePath().normalize()) }
                         addBinaryRootsFromJdkHome(compilerSpec.jdkHome, isJre = false)
                     }
                 )

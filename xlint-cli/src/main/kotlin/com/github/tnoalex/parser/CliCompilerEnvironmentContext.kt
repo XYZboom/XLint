@@ -75,6 +75,7 @@ class CliCompilerEnvironmentContext(compilerSpec: KotlinCompilerSpec) :
                     buildKtSdkModule {
                         libraryName = "jdk"
                         platform = targetPlatform
+                        compilerSpec.jdkStubJar?.let { addBinaryRoot(it.toAbsolutePath().normalize()) }
                         addBinaryRootsFromJdkHome(compilerSpec.jdkHome, isJre = false)
                     }
                 )

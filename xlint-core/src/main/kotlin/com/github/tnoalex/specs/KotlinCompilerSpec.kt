@@ -12,5 +12,6 @@ data class KotlinCompilerSpec(
     val kotlinStdLibPath: Path,
     val disableCompilerLog: Boolean,
     val freeCompilerArgs: List<String> = emptyList(),
+    val jdkStubJar: Path? = null,
 )
 

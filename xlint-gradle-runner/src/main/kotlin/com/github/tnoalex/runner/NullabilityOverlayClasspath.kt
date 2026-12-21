@@ -20,64 +20,89 @@ object NullabilityOverlayClasspath {
         val overlaidEntries: Int,
         val annotationsWritten: Int,
         val cacheHits: Int,
+        val stubJar: Path? = null,
     )
 
     fun prepare(
         classpath: List<Path>,
         facts: Collection<NullabilityFact>,
         cache: NullabilityOverlayCache,
+        classBytesProvider: (String) -> ByteArray? = ::loadClassBytes,
     ): Result {
         val relevantFacts = facts.filter { fact ->
             fact.property == io.github.xyzboom.xlint.analysis.NULLABILITY_PROPERTY &&
                 fact.value != io.github.xyzboom.xlint.analysis.JavaNullability.UNKNOWN &&
                 (fact.subject is Subject.JavaMethod || fact.subject is Subject.JavaField)
         }
-        if (relevantFacts.isEmpty()) {
-            return Result(classpath, 0, 0, 0)
-        }
-        val owners = relevantFacts.mapNotNull { fact ->
-            when (val subject = fact.subject) {
-                is Subject.JavaMethod -> normalizeOwner(subject.owner)
-                is Subject.JavaField -> normalizeOwner(subject.owner)
-                is Subject.Position -> null
-            }
-        }.toSet()
+        val owners = relevantFacts.mapNotNull(::factOwner).toSet()
         var overlaid = 0
         var annotations = 0
         var hits = 0
-        val result = ArrayList<Path>(classpath.size)
+        val matchedOwners = HashSet<String>()
+        val result = ArrayList<Path>(classpath.size + 1)
         for (entry in classpath) {
             val matched = matchFacts(entry, relevantFacts, owners)
-            if (matched.isEmpty()) {
+            matched.mapNotNullTo(matchedOwners, ::factOwner)
+            val cached = when {
+                Files.isDirectory(entry) -> cache.buildClassesDir(entry, matched)
+                entry.fileName.toString().endsWith(".aar", ignoreCase = true) ->
+                    cache.buildAar(entry, matched)
+                entry.fileName.toString().endsWith(".jar", ignoreCase = true) ||
+                    entry.fileName.toString().endsWith(".zip", ignoreCase = true) ->
+                    cache.buildJar(entry, matched)
+                else -> null
+            }
+            if (cached == null) {
                 result.add(entry)
                 continue
             }
-            try {
-                val cached = when {
-                    Files.isDirectory(entry) -> cache.buildClassesDir(entry, matched)
-                    entry.fileName.toString().endsWith(".aar", ignoreCase = true) ->
-                        cache.buildAar(entry, matched)
-                    entry.fileName.toString().endsWith(".jar", ignoreCase = true) ||
-                        entry.fileName.toString().endsWith(".zip", ignoreCase = true) ->
-                        cache.buildJar(entry, matched)
-                    else -> null
-                }
-                if (cached == null) {
-                    result.add(entry)
-                } else {
-                    result.add(cached.overlayPath)
-                    overlaid++
-                    annotations += cached.annotationsWritten
-                    if (cached.cacheHit) hits++
-                }
-            } catch (e: Exception) {
-                System.err.println(
-                    "XLint: unable to build nullability overlay for $entry: ${e.message}"
-                )
-                result.add(entry)
-            }
+            result.add(cached.overlayPath)
+            overlaid++
+            annotations += cached.annotationsWritten
+            if (cached.cacheHit) hits++
         }
-        return Result(result, overlaid, annotations, hits)
+        val unmatched = relevantFacts.filter { factOwner(it) !in matchedOwners }
+        val stub = buildStubJar(unmatched, cache, classBytesProvider)
+        if (stub != null) {
+            result.add(0, stub.overlayPath)
+            annotations += stub.annotationsWritten
+            if (stub.cacheHit) hits++
+        }
+        return Result(result, overlaid, annotations, hits, stub?.overlayPath)
+    }
+
+    private fun buildStubJar(
+        facts: List<NullabilityFact>,
+        cache: NullabilityOverlayCache,
+        classBytesProvider: (String) -> ByteArray?,
+    ): NullabilityOverlayCache.CachedOverlayResult? {
+        if (facts.isEmpty()) return null
+        val owners = facts.mapNotNull(::factOwner).distinct().sorted()
+        val classes = LinkedHashMap<String, ByteArray>()
+        for (owner in owners) {
+            val bytes = classBytesProvider(owner) ?: continue
+            classes[owner] = bytes
+        }
+        if (classes.isEmpty()) return null
+        val includedOwners = classes.keys
+        val includedFacts = facts.filter { factOwner(it) in includedOwners }
+        val parent = Files.createTempDirectory("xlint-stub-source-")
+        val sourceJar = parent.resolve("stub-source.jar")
+        try {
+            java.util.zip.ZipOutputStream(Files.newOutputStream(sourceJar)).use { out ->
+                for ((owner, bytes) in classes) {
+                    val entry = java.util.zip.ZipEntry("$owner.class")
+                    entry.time = 0L
+                    out.putNextEntry(entry)
+                    out.write(bytes)
+                    out.closeEntry()
+                }
+            }
+            return cache.buildJar(sourceJar, includedFacts)
+        } finally {
+            Files.deleteIfExists(sourceJar)
+            Files.deleteIfExists(parent)
+        }
     }
 
     fun prepare(
@@ -115,6 +140,28 @@ object NullabilityOverlayClasspath {
             }
             owner != null && owner in presentOwners
         }
+    }
+
+    private fun factOwner(fact: NullabilityFact): String? {
+        return when (val subject = fact.subject) {
+            is Subject.JavaMethod -> normalizeOwner(subject.owner)
+            is Subject.JavaField -> normalizeOwner(subject.owner)
+            is Subject.Position -> null
+        }
+    }
+
+    private fun loadClassBytes(owner: String): ByteArray? {
+        val path = "$owner.class"
+        val loaders = listOfNotNull(
+            Thread.currentThread().contextClassLoader,
+            NullabilityOverlayClasspath::class.java.classLoader,
+            ClassLoader.getSystemClassLoader(),
+            ClassLoader.getPlatformClassLoader(),
+        ).distinct()
+        for (loader in loaders) {
+            loader.getResourceAsStream(path)?.use { return it.readAllBytes() }
+        }
+        return ClassLoader.getSystemResourceAsStream(path)?.use { it.readAllBytes() }
     }
 
     private fun matchingJarOwners(jar: Path, owners: Set<String>): Set<String> {

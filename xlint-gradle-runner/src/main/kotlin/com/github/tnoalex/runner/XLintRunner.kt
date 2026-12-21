@@ -56,24 +56,21 @@ object XLintRunner {
         val primaryRoot = roots.first()
         val rawClasspath = config.classpath.map { Path.of(it) }
         val configuredFacts = loadConfiguredFacts(config)
-        val effectiveClasspath = if (configuredFacts.isEmpty()) {
-            rawClasspath
-        } else {
-            val overlay = NullabilityOverlayClasspath.prepare(
-                classpath = rawClasspath,
-                facts = configuredFacts,
-                cache = NullabilityOverlayCache(
-                    config.overlayCacheDir?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
-                        ?: NullabilityOverlayClasspath.defaultCacheDir()
-                ),
+        val overlay = NullabilityOverlayClasspath.prepare(
+            classpath = rawClasspath,
+            facts = configuredFacts,
+            cache = NullabilityOverlayCache(
+                config.overlayCacheDir?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+                    ?: NullabilityOverlayClasspath.defaultCacheDir()
+            ),
+        )
+        val effectiveClasspath = overlay.classpath
+        if (overlay.overlaidEntries > 0 || overlay.stubJar != null) {
+            println(
+                "XLint nullability stub: ${overlay.overlaidEntries}/${rawClasspath.size} classpath entries, " +
+                    "${overlay.annotationsWritten} total annotations, ${overlay.cacheHits} cache hits" +
+                    (overlay.stubJar?.let { ", extra stub jar $it" } ?: "")
             )
-            if (overlay.overlaidEntries > 0) {
-                println(
-                    "XLint nullability overlay: ${overlay.overlaidEntries} classpath entries, " +
-                        "${overlay.annotationsWritten} annotations, ${overlay.cacheHits} cache hits"
-                )
-            }
-            overlay.classpath
         }
         val compilerSpec = KotlinCompilerSpec(
             srcPath = primaryRoot,
@@ -86,6 +83,7 @@ object XLintRunner {
             kotlinStdLibPath = config.kotlinStdLibPath?.let { Path.of(it) }
                 ?: defaultKotlinStdLibPath(),
             disableCompilerLog = true,
+            jdkStubJar = overlay.stubJar,
         )
         val formatterSpec = FormatterSpec(
             srcPathPrefix = config.sourcePathPrefix?.let { Path.of(it).toFile().canonicalPath }
@@ -129,7 +127,11 @@ object XLintRunner {
             roots.drop(1),
             javaKotlinStubJar,
         )
-        val backendConfig = config.nullability.toBackendConfig()
+        val backendConfig = if (config.useNullabilityQuery) {
+            config.nullability.toBackendConfig()
+        } else {
+            NullabilityBackendConfig()
+        }
         // NullAwayAnnotator is build-driven; expose its backend only in the Gradle runner.
         val backend = NullabilityBackendRegistry.default()
             .withProviders(NullAwayNullabilityBackendProvider)

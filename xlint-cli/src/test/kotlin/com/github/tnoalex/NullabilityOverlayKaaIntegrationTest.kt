@@ -125,6 +125,70 @@ class NullabilityOverlayKaaIntegrationTest {
         }
     }
 
+    @Test
+    fun `KAA resolves annotated JDK stub jar instead of the JDK module`() {
+        val sourceJar = tempDir.resolve("jdk-uri-source.jar")
+        val uriBytes = ClassLoader.getSystemResourceAsStream("java/net/URI.class")
+            ?.use { it.readAllBytes() } ?: error("java/net/URI.class not found")
+        JarOutputStream(Files.newOutputStream(sourceJar)).use { out ->
+            val entry = JarEntry("java/net/URI.class")
+            entry.time = 0L
+            out.putNextEntry(entry)
+            out.write(uriBytes)
+            out.closeEntry()
+        }
+        val facts = listOf(
+            NullabilityFact(
+                Subject.JavaMethod("java/net/URI", "getUserInfo", "()Ljava/lang/String;"),
+                Element.Return,
+                value = JavaNullability.NULLABLE,
+            )
+        )
+        val overlayJar = tempDir.resolve("jdk-uri-overlay.jar")
+        NullabilityOverlayBuilder.buildJar(sourceJar, facts, overlayJar)
+
+        val kotlinDir = tempDir.resolve("kotlin")
+        Files.createDirectories(kotlinDir)
+        Files.writeString(
+            kotlinDir.resolve("UseJdk.kt"),
+            """
+            fun sample(uri: java.net.URI) {
+                val userInfo = uri.userInfo
+            }
+            """.trimIndent(),
+        )
+        val jspecifyJar = Path.of(
+            org.jspecify.annotations.Nullable::class.java.protectionDomain.codeSource.location.toURI()
+        )
+        val compilerSpec = KotlinCompilerSpec(
+            srcPath = kotlinDir,
+            classpath = listOf(kotlinDir, overlayJar, jspecifyJar),
+            jdkHome = Path.of(System.getProperty("java.home")),
+            kotlinStdLibPath = Path.of(
+                CharRange::class.java.protectionDomain.codeSource.location.toURI()
+            ),
+            disableCompilerLog = true,
+            jdkStubJar = overlayJar,
+        )
+        CliCompilerEnvironmentContext(compilerSpec).use { env ->
+            analyze(env.module) {
+                val session = useSiteSession
+                val ktFile = env.ktSourceFiles.single()
+                with(session) {
+                    val initializers = com.intellij.psi.util.PsiTreeUtil
+                        .findChildrenOfType(ktFile, KtProperty::class.java)
+                        .associateWith { it.initializer!!.expressionType!! }
+                        .entries
+                        .associate { it.key.name!! to it.value }
+                    assertTrue(
+                        initializers.getValue("userInfo").isMarkedNullable,
+                        "expected stub nullability on URI.userInfo, got ${initializers.getValue("userInfo")}",
+                    )
+                }
+            }
+        }
+    }
+
     private fun org.jetbrains.kotlin.analysis.api.KaSession.isPlatformOrNullable(type: KaType): Boolean {
         return type.isMarkedNullable || type.hasFlexibleNullability
     }
