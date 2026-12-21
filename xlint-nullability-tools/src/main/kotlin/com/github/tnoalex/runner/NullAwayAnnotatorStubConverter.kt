@@ -45,6 +45,7 @@ object NullAwayAnnotatorStubConverter {
         val result = NullabilityOverlayBuilder.packAnnotatedClasses(
             existingDirs.map { it.toPath() },
             output.toPath(),
+            StubOrigin.ANALYSIS,
         )
         if (result.classCount == 0) {
             System.err.println(
@@ -63,6 +64,7 @@ object NullAwayAnnotatorStubConverter {
         return NullabilityOverlayBuilder.packAnnotatedClasses(
             classDirs.map { it.toPath() },
             output.toPath(),
+            StubOrigin.ANALYSIS,
         )
     }
 }

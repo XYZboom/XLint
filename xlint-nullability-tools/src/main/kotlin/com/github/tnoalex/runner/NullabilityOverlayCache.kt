@@ -239,7 +239,7 @@ class NullabilityOverlayCache(
             else -> fact.elementKind
         }
         return "${fact.subjectKind}|${lengthPrefixed(fact.owner)}|${lengthPrefixed(fact.name)}|" +
-            "${lengthPrefixed(fact.descriptor)}|$element|${lengthPrefixed(fact.value)}"
+            "${lengthPrefixed(fact.descriptor)}|$element|${lengthPrefixed(fact.value)}|${fact.origin.name}"
     }
 
     private fun lengthPrefixed(value: String): String = "${value.length}:$value"

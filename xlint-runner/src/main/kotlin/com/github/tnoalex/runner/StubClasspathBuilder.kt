@@ -41,6 +41,8 @@ object StubClasspathBuilder {
         val sdkStubJar: Path?,
         val stubOwners: Set<String> = emptySet(),
         val shadowWarnings: List<String> = emptyList(),
+        val stubJarOrigins: Map<Path, StubOrigin> = emptyMap(),
+        val stubOriginOverrides: List<String> = emptyList(),
     )
 
     private const val BUILDER_VERSION_KEY = "stub-merge-1"
@@ -50,6 +52,14 @@ object StubClasspathBuilder {
     private class AnnotatedIndex(
         val classes: Map<String, ByteArray>,
         val sourceJars: List<Path>,
+        val origins: Map<Path, StubOrigin>,
+        val originOverrides: List<String>,
+    )
+
+    private data class ChosenClass(
+        val bytes: ByteArray,
+        val origin: StubOrigin,
+        val jar: Path,
     )
 
     fun prepare(
@@ -108,7 +118,20 @@ object StubClasspathBuilder {
         } else {
             null
         }
-        return Result(result, stubbed, index.classes.size, cacheHits, sdkStub, index.classes.keys, shadowWarnings)
+        val sortedOrigins = index.origins.entries
+            .sortedBy { it.key.toAbsolutePath().normalize().toString() }
+            .associate { it.toPair() }
+        return Result(
+            result,
+            stubbed,
+            index.classes.size,
+            cacheHits,
+            sdkStub,
+            index.classes.keys,
+            shadowWarnings,
+            sortedOrigins,
+            index.originOverrides.sorted(),
+        )
     }
 
     private fun isSdkOwner(owner: String): Boolean =
@@ -219,6 +242,10 @@ object StubClasspathBuilder {
             "classpath" to rawClasspath.map { it.toAbsolutePath().normalize().toString() },
             "stubbedClasspath" to result.classpath.map { it.toAbsolutePath().normalize().toString() },
             "stubJars" to stubJars.map { it.toAbsolutePath().normalize().toString() },
+            "stubJarOrigins" to result.stubJarOrigins.entries.associate {
+                it.key.toAbsolutePath().normalize().toString() to it.value.marker
+            },
+            "stubOriginOverrides" to result.stubOriginOverrides,
             "stubOwners" to result.stubOwners.sorted(),
             "sdkStubJar" to result.sdkStubJar?.toAbsolutePath()?.normalize()?.toString(),
             "shadowWarnings" to result.shadowWarnings,
@@ -231,11 +258,16 @@ object StubClasspathBuilder {
 
     private fun readAnnotatedClasses(stubJars: List<Path>): AnnotatedIndex {
         val classes = TreeMap<String, ByteArray>()
+        val chosen = HashMap<String, ChosenClass>()
         val jars = ArrayList<Path>()
+        val origins = LinkedHashMap<Path, StubOrigin>()
+        val overrides = ArrayList<String>()
         for (jar in stubJars) {
             if (!Files.isRegularFile(jar)) continue
             jars.add(jar)
             ZipFile(jar.toFile()).use { zip ->
+                val origin = readStubOrigin(zip)
+                origins[jar] = origin
                 zip.entries().asSequence()
                     .filter { !it.isDirectory && it.name.endsWith(".class") }
                     .sortedBy { it.name }
@@ -243,18 +275,49 @@ object StubClasspathBuilder {
                         val owner = entry.name.removeSuffix(".class")
                         if (owner == "module-info") return@forEach
                         val bytes = zip.getInputStream(entry).use { it.readAllBytes() }
-                        val existing = classes[owner]
-                        if (existing != null && !existing.contentEquals(bytes)) {
-                            throw IllegalStateException(
+                        val existing = chosen[owner]
+                        when {
+                            existing == null -> {
+                                chosen[owner] = ChosenClass(bytes, origin, jar)
+                                classes[owner] = bytes
+                            }
+                            existing.bytes.contentEquals(bytes) -> {
+                                if (origin.priority > existing.origin.priority) {
+                                    chosen[owner] = ChosenClass(bytes, origin, jar)
+                                }
+                            }
+                            origin.priority > existing.origin.priority -> {
+                                chosen[owner] = ChosenClass(bytes, origin, jar)
+                                classes[owner] = bytes
+                                overrides += "$owner: ${origin.marker} (${jar.fileName}) " +
+                                    "overrode ${existing.origin.marker} (${existing.jar.fileName})"
+                            }
+                            origin.priority < existing.origin.priority -> {
+                                overrides += "$owner: kept ${existing.origin.marker} " +
+                                    "(${existing.jar.fileName}) over lower-priority ${origin.marker} " +
+                                    "(${jar.fileName})"
+                            }
+                            else -> throw IllegalStateException(
                                 "Shadow conflict: class $owner is present in multiple stub jars " +
-                                    "with different bytecode (shadow detector)"
+                                    "with different bytecode under the same origin " +
+                                    "(${existing.jar.fileName} and ${jar.fileName}, origin=${origin.marker})"
                             )
                         }
-                        classes[owner] = bytes
                     }
             }
         }
-        return AnnotatedIndex(classes, jars.sortedBy { it.toAbsolutePath().normalize().toString() })
+        return AnnotatedIndex(
+            classes,
+            jars.sortedBy { it.toAbsolutePath().normalize().toString() },
+            origins,
+            overrides,
+        )
+    }
+
+    private fun readStubOrigin(zip: ZipFile): StubOrigin {
+        val entry = zip.getEntry(StubOrigin.MARKER_ENTRY) ?: return StubOrigin.UNKNOWN
+        val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+        return StubOrigin.fromMarker(text)
     }
 
     private fun ownersIn(entry: Path, owners: Set<String>): Set<String> {

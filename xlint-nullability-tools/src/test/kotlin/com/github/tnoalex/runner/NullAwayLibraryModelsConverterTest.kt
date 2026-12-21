@@ -371,16 +371,13 @@ class NullAwayLibraryModelsConverterTest {
                 includeCuratedModels = false,
                 classLoader = loader,
             )
-            assertEquals(
-                "nonNull",
-                find(
-                    baseline.facts,
-                    "androidx/core/content/ContextCompat",
-                    "getDrawable",
-                    "(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable;",
-                    "return",
-                ),
-            )
+            val modelFact = baseline.facts.firstOrNull {
+                it.owner == "androidx/core/content/ContextCompat" &&
+                    it.name == "getDrawable" &&
+                    it.elementKind == "return"
+            }
+            assertEquals("nonNull", modelFact?.value)
+            assertEquals(FactOrigin.HARDCODED_MODEL, modelFact?.origin)
         }
 
         URLClassLoader(arrayOf(annotatedJar.toURI().toURL()), javaClass.classLoader).use { loader ->
@@ -560,6 +557,30 @@ class NullAwayLibraryModelsConverterTest {
     }
 
     @Test
+    fun `Android SDK annotations are tagged as original annotations`() {
+        val androidJar = File(tempDir.toFile(), "origin-android.jar")
+        JarOutputStream(androidJar.outputStream()).use { out ->
+            writeAnnotatedAndroidStub(out)
+        }
+        URLClassLoader(arrayOf(androidJar.toURI().toURL()), javaClass.classLoader).use { loader ->
+            val result = NullAwayLibraryModelsConverter.convert(
+                includeJSpecifyJdk = false,
+                includeDefaultLibraryModels = false,
+                includeCuratedModels = false,
+                classLoader = loader,
+                androidJars = listOf(androidJar),
+            )
+            val fact = result.facts.first {
+                it.owner == "android/content/TestContext" &&
+                    it.name == "get" &&
+                    it.elementKind == "return"
+            }
+            assertEquals("nullable", fact.value)
+            assertEquals(FactOrigin.ORIGINAL_ANNOTATION, fact.origin)
+        }
+    }
+
+    @Test
     fun `curated models cover unannotated hot APIs`() {
         val result = NullAwayLibraryModelsConverter.convert(
             includeJSpecifyJdk = false,
@@ -714,6 +735,12 @@ class NullAwayLibraryModelsConverterTest {
             )
         )
         assertTrue(output.isFile)
+        val origin = ZipFile(output).use { zip ->
+            val entry = zip.getEntry(StubOrigin.MARKER_ENTRY)
+            assertTrue(entry != null, "stub jar should record its provenance marker")
+            zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+        }
+        assertEquals("library-model", origin)
         val annotations = annotationsInStub(output.toPath(), "java/lang/System")
         assertTrue(
             annotations.any {

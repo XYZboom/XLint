@@ -68,6 +68,18 @@ object XLintRunner {
                 "${stubResult.annotatedClasses} annotated classes, ${stubResult.cacheHits} cache hits" +
                 (stubResult.sdkStubJar?.let { ", sdk stub $it" } ?: "")
         )
+        if (stubResult.stubJarOrigins.isNotEmpty()) {
+            val originSummary = stubResult.stubJarOrigins.values
+                .groupingBy { it.marker }
+                .eachCount()
+                .toSortedMap()
+                .entries
+                .joinToString(", ") { "${it.key}=${it.value}" }
+            println("XLint stub jar origins: $originSummary")
+        }
+        for (override in stubResult.stubOriginOverrides) {
+            println("XLint stub origin precedence: $override")
+        }
         val compilerSpec = KotlinCompilerSpec(
             srcPath = primaryRoot,
             classpath = effectiveClasspath,
