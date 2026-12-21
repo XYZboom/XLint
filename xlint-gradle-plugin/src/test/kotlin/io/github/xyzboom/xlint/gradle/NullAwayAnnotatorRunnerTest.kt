@@ -11,6 +11,41 @@ class NullAwayAnnotatorRunnerTest {
     lateinit var tempDir: File
 
     @Test
+    fun `omits suppress remaining errors flag by default`() {
+        val commandLine = commandLine(suppressRemainingAnnotation = null)
+        assertTrue("-sre" !in commandLine, "default pipeline must not pass -sre")
+    }
+
+    @Test
+    fun `passes suppress remaining errors annotation only when requested`() {
+        val commandLine = commandLine(
+            suppressRemainingAnnotation = "org.jspecify.annotations.NullUnmarked"
+        )
+        val index = commandLine.indexOf("-sre")
+        assertTrue(index >= 0, "-sre should be present when explicitly enabled")
+        assertTrue(
+            commandLine.getOrNull(index + 1) == "org.jspecify.annotations.NullUnmarked",
+            "-sre must be followed by the configured annotation",
+        )
+    }
+
+    private fun commandLine(suppressRemainingAnnotation: String?): List<String> {
+        val out = File(tempDir, "out").apply { mkdirs() }
+        return NullAwayAnnotatorRunner.annotatorCommandLine(
+            javaExecutable = "java",
+            annotatorJar = File(tempDir, "annotator.jar"),
+            copiedProjectDir = File(tempDir, "project"),
+            buildCommand = "./gradlew compileJava",
+            annotatorOutDir = out,
+            pathsFile = File(out, "paths.tsv"),
+            nullableAnnotation = "javax.annotation.Nullable",
+            initializer = "com.uber.nullaway.annotations.Initializer",
+            suppressRemainingAnnotation = suppressRemainingAnnotation,
+            languageLevel = "17",
+        )
+    }
+
+    @Test
     fun `prepares disposable gradle home with skeleton classpath injection`() {
         val workRoot = File(tempDir, "work").apply { mkdirs() }
         val skeletonJar = File(tempDir, "skeleton.jar").apply { writeText("skeleton") }

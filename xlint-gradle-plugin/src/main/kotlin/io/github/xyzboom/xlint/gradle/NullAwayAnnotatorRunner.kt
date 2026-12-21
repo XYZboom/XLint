@@ -30,7 +30,7 @@ internal object NullAwayAnnotatorRunner {
         projectPathFromRoot: String,
         nullableAnnotation: String,
         initializer: String,
-        suppressRemainingAnnotation: String,
+        suppressRemainingAnnotation: String?,
         languageLevel: String,
         kotlinSkeletonJar: File? = null,
     ) {
@@ -53,9 +53,45 @@ internal object NullAwayAnnotatorRunner {
         val pathsFile = File(annotatorOutDir, "paths.tsv")
         pathsFile.writeText("${nullawayConfig.absolutePath}\t${scannerConfig.absolutePath}\n")
 
+        val commandLine = annotatorCommandLine(
+            javaExecutable = File(System.getProperty("java.home"), "bin/java").absolutePath,
+            annotatorJar = annotatorJar,
+            copiedProjectDir = copiedProjectDir,
+            buildCommand = buildCommand,
+            annotatorOutDir = annotatorOutDir,
+            pathsFile = pathsFile,
+            nullableAnnotation = nullableAnnotation,
+            initializer = initializer,
+            suppressRemainingAnnotation = suppressRemainingAnnotation,
+            languageLevel = languageLevel,
+        )
+        execOperations.exec { spec ->
+            spec.commandLine(commandLine)
+            spec.workingDir(workRoot)
+            spec.isIgnoreExitValue = false
+            if (kotlinSkeletonJar?.isFile == true && looksLikeGradleCommand(buildCommand)) {
+                prepareGradleUserHomeWithSkeleton(workRoot, kotlinSkeletonJar)?.let { gradleHome ->
+                    spec.environment("GRADLE_USER_HOME", gradleHome.absolutePath)
+                }
+            }
+        }
+    }
+
+    internal fun annotatorCommandLine(
+        javaExecutable: String,
+        annotatorJar: File,
+        copiedProjectDir: File,
+        buildCommand: String,
+        annotatorOutDir: File,
+        pathsFile: File,
+        nullableAnnotation: String,
+        initializer: String,
+        suppressRemainingAnnotation: String?,
+        languageLevel: String,
+    ): MutableList<String> {
         val escapedWorkDir = copiedProjectDir.absolutePath.replace("'", "'\\''")
         val commandLine = mutableListOf(
-            File(System.getProperty("java.home"), "bin/java").absolutePath,
+            javaExecutable,
             "-jar",
             annotatorJar.absolutePath,
             "-bc",
@@ -70,21 +106,14 @@ internal object NullAwayAnnotatorRunner {
             "NULLAWAY",
             "-i",
             initializer,
-            "-sre",
-            suppressRemainingAnnotation,
-            "-ll",
-            languageLevel,
         )
-        execOperations.exec { spec ->
-            spec.commandLine(commandLine)
-            spec.workingDir(workRoot)
-            spec.isIgnoreExitValue = false
-            if (kotlinSkeletonJar?.isFile == true && looksLikeGradleCommand(buildCommand)) {
-                prepareGradleUserHomeWithSkeleton(workRoot, kotlinSkeletonJar)?.let { gradleHome ->
-                    spec.environment("GRADLE_USER_HOME", gradleHome.absolutePath)
-                }
-            }
+        if (!suppressRemainingAnnotation.isNullOrBlank()) {
+            commandLine.add("-sre")
+            commandLine.add(suppressRemainingAnnotation)
         }
+        commandLine.add("-ll")
+        commandLine.add(languageLevel)
+        return commandLine
     }
 
     private fun looksLikeGradleCommand(command: String): Boolean {

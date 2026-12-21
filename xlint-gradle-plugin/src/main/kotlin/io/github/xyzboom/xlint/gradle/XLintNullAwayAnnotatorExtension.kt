@@ -67,7 +67,15 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val initializer: Property<String> =
         objects.property(String::class.java).convention("com.uber.nullaway.annotations.Initializer")
 
-    /** Annotation used to suppress remaining errors; passed as `-sre`. */
+    /**
+     * Enable NullAwayAnnotator's `-sre` suppression pass. Disabled by default:
+     * suppression annotations are not nullability facts and can hide facts
+     * already produced by the annotator (for example inside `@NullUnmarked`).
+     */
+    val suppressRemainingErrors: Property<Boolean> =
+        objects.property(Boolean::class.java).convention(false)
+
+    /** Annotation used when [suppressRemainingErrors] is enabled; passed as `-sre`. */
     val suppressRemainingAnnotation: Property<String> =
         objects.property(String::class.java).convention("org.jspecify.annotations.NullUnmarked")
 

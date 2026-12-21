@@ -72,6 +72,9 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
     abstract val initializer: Property<String>
 
     @get:Input
+    abstract val suppressRemainingErrors: Property<Boolean>
+
+    @get:Input
     abstract val suppressRemainingAnnotation: Property<String>
 
     @get:Input
@@ -207,7 +210,8 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             projectPathFromRoot = "",
             nullableAnnotation = nullableAnnotation.get(),
             initializer = initializer.get(),
-            suppressRemainingAnnotation = suppressRemainingAnnotation.get(),
+            suppressRemainingAnnotation = suppressRemainingAnnotation.get()
+                .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
         )
         val classesDir = File(annotatorWork, "build/classes/java/main")
@@ -369,6 +373,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             annotatorVersion.get(),
             nullableAnnotation.get(),
             initializer.get(),
+            suppressRemainingErrors.get().toString(),
             suppressRemainingAnnotation.get(),
             languageLevel.get(),
             gradleExecutable.get(),

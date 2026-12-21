@@ -43,6 +43,9 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     abstract val initializer: Property<String>
 
     @get:Input
+    abstract val suppressRemainingErrors: Property<Boolean>
+
+    @get:Input
     abstract val suppressRemainingAnnotation: Property<String>
 
     @get:Input
@@ -112,7 +115,8 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
             projectPathFromRoot = projectPathFromRoot.get(),
             nullableAnnotation = nullableAnnotation.get(),
             initializer = initializer.get(),
-            suppressRemainingAnnotation = suppressRemainingAnnotation.get(),
+            suppressRemainingAnnotation = suppressRemainingAnnotation.get()
+                .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
             kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
         )
