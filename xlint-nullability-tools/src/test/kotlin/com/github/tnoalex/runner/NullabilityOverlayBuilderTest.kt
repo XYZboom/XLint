@@ -150,12 +150,46 @@ class NullabilityOverlayBuilderTest {
         assertTrue(annotations.contains(NullabilityOverlayBuilder.JSPECIFY_NONNULL))
     }
 
-    private fun fact(value: String): StubFact =
-        StubFact("dep/Lib", "value", "()Ljava/lang/String;", "method", "return", null, value)
+    @Test
+    fun `analysis fact overrides hardcoded model fact`() {
+        val sourceJar = classJar(
+            "original-analysis.jar",
+            returnAnnotation = null,
+            visible = true,
+            typeUse = true,
+        )
+        val outputJar = tempDir.resolve("out-analysis.jar")
+        val result = NullabilityOverlayBuilder.buildJar(
+            sourceJar,
+            listOf(
+                fact("nullable", FactOrigin.HARDCODED_MODEL),
+                fact("nonNull", FactOrigin.ANALYSIS),
+            ),
+            outputJar,
+        )
+
+        assertEquals(1, result.annotationsWritten)
+        assertEquals(
+            listOf(NullabilityOverlayBuilder.JSPECIFY_NONNULL),
+            returnAnnotations(outputJar, "dep/Lib"),
+        )
+    }
+
+    private fun fact(value: String, origin: FactOrigin = FactOrigin.UNKNOWN): StubFact =
+        StubFact(
+            "dep/Lib",
+            "value",
+            "()Ljava/lang/String;",
+            "method",
+            "return",
+            null,
+            value,
+            origin,
+        )
 
     private fun classJar(
         name: String,
-        returnAnnotation: String,
+        returnAnnotation: String?,
         visible: Boolean,
         typeUse: Boolean,
     ): Path {
@@ -168,15 +202,17 @@ class NullabilityOverlayBuilderTest {
             null,
             null,
         )
-        val annotation = if (typeUse) {
-            method.visitTypeAnnotation(
-                TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
-                null,
-                returnAnnotation,
-                visible,
-            )
-        } else {
-            method.visitAnnotation(returnAnnotation, visible)
+        val annotation = returnAnnotation?.let { descriptor ->
+            if (typeUse) {
+                method.visitTypeAnnotation(
+                    TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
+                    null,
+                    descriptor,
+                    visible,
+                )
+            } else {
+                method.visitAnnotation(descriptor, visible)
+            }
         }
         annotation?.visitEnd()
         method.visitCode()

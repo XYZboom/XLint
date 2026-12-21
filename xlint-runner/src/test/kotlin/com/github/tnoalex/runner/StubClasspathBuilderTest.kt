@@ -41,6 +41,36 @@ class StubClasspathBuilderTest {
     }
 
     @Test
+    fun `analysis stub origin overrides library-model stub origin`() {
+        val model = jarWithOrigin(
+            tempDir.resolve("library-models-stub.jar"),
+            "dep/Lib",
+            "model".toByteArray(),
+            StubOrigin.LIBRARY_MODEL,
+        )
+        val analysis = jarWithOrigin(
+            tempDir.resolve("analysis-stub.jar"),
+            "dep/Lib",
+            "analysis".toByteArray(),
+            StubOrigin.ANALYSIS,
+        )
+        val cache = tempDir.resolve("cache")
+        val result = StubClasspathBuilder.prepare(listOf(plainJar("dep/Lib")), listOf(model, analysis), cache)
+        assertEquals("analysis", classBytes(result.classpath.single(), "dep/Lib").decodeToString())
+        assertEquals(StubOrigin.ANALYSIS, result.stubJarOrigins[analysis])
+        assertEquals(StubOrigin.LIBRARY_MODEL, result.stubJarOrigins[model])
+        assertTrue(result.stubOriginOverrides.single().contains("analysis"))
+        assertTrue(result.stubOriginOverrides.single().contains("library-model"))
+
+        val reversed = StubClasspathBuilder.prepare(
+            listOf(plainJar("dep/Lib")),
+            listOf(analysis, model),
+            cache.resolve("reversed"),
+        )
+        assertEquals("analysis", classBytes(reversed.classpath.single(), "dep/Lib").decodeToString())
+    }
+
+    @Test
     fun `non-SDK classpath owner is not duplicated into sdk stub jar`() {
         val plain = jar(tempDir.resolve("dep.jar"), "dep/Lib", "plain".toByteArray())
         val annotated = jar(tempDir.resolve("dep-stub.jar"), "dep/Lib", "annotated".toByteArray())
@@ -92,12 +122,38 @@ class StubClasspathBuilderTest {
         assertTrue(text.contains("stubbedClasspath"))
     }
 
-    private fun jar(path: Path, owner: String, bytes: ByteArray): Path {
+    private fun jar(path: Path, owner: String, bytes: ByteArray, origin: StubOrigin? = null): Path {
         ZipOutputStream(Files.newOutputStream(path)).use { out ->
+            if (origin != null) {
+                val marker = ZipEntry(StubOrigin.MARKER_ENTRY)
+                marker.time = 0L
+                out.putNextEntry(marker)
+                out.write((origin.marker + "\n").toByteArray(Charsets.UTF_8))
+                out.closeEntry()
+            }
             val entry = ZipEntry("$owner.class")
             entry.time = 0L
             out.putNextEntry(entry)
             out.write(bytes)
+            out.closeEntry()
+        }
+        return path
+    }
+
+    private fun jarWithOrigin(
+        path: Path,
+        owner: String,
+        bytes: ByteArray,
+        origin: StubOrigin,
+    ): Path = jar(path, owner, bytes, origin)
+
+    private fun plainJar(owner: String): Path {
+        val path = tempDir.resolve("plain-${System.nanoTime()}.jar")
+        ZipOutputStream(Files.newOutputStream(path)).use { out ->
+            val entry = ZipEntry("$owner.class")
+            entry.time = 0L
+            out.putNextEntry(entry)
+            out.write("plain".toByteArray())
             out.closeEntry()
         }
         return path

@@ -164,11 +164,18 @@ object NullAwayLibraryModelsConverter {
             )
             output.parentFile?.mkdirs()
             writeStubJar(result, output, lookupLoader ?: preferredClassLoader())
+            val originCounts = result.facts
+                .groupingBy { it.origin.name.lowercase() }
+                .eachCount()
+                .toSortedMap()
+                .entries
+                .joinToString(", ") { "${it.key}=${it.value}" }
             println(
                 "XLint NullAway library stub: ${result.facts.size} facts " +
                     "(JSpecify JDK=${result.jspecifyJdkFacts}, " +
                     "DefaultLibraryModels=${result.defaultLibraryModelsFacts}, " +
-                    "Android=${result.androidFacts}, Curated=${result.curatedFacts}) " +
+                    "Android=${result.androidFacts}, Curated=${result.curatedFacts}; " +
+                    "origins=$originCounts) " +
                     "-> ${output.absolutePath}"
             )
         } finally {
@@ -190,7 +197,12 @@ object NullAwayLibraryModelsConverter {
             }
         }
         val temp = File(output.parentFile, "${output.name}.tmp")
-        val built = NullabilityOverlayBuilder.buildStubJar(classes, result.facts, temp.toPath())
+        val built = NullabilityOverlayBuilder.buildStubJar(
+            classes,
+            result.facts,
+            temp.toPath(),
+            StubOrigin.LIBRARY_MODEL,
+        )
         try {
             Files.move(
                 temp.toPath(),
@@ -238,7 +250,7 @@ object NullAwayLibraryModelsConverter {
         includeCuratedModels: Boolean = true,
     ): CombinedConversionResult {
         val index = ClasspathIndex(classLoader)
-        val jdkFacts = FactCollector()
+        val jdkFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
         if (includeJSpecifyJdk) {
             val stream = jdkAstubx ?: openBundledJSpecifyJdkModels(classLoader)
             if (stream == null) {
@@ -249,15 +261,15 @@ object NullAwayLibraryModelsConverter {
             }
             stream.use { convertAstubx(it, index, jdkFacts) }
         }
-        val modelFacts = FactCollector()
+        val modelFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
         if (includeDefaultLibraryModels) {
             convertDefaultLibraryModels(index, modelFacts)
         }
-        val androidFacts = FactCollector()
+        val androidFacts = FactCollector(FactOrigin.ORIGINAL_ANNOTATION)
         for (androidJar in androidJars) {
             convertAndroidAnnotations(androidJar, androidFacts)
         }
-        val curatedFacts = FactCollector()
+        val curatedFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
         if (includeCuratedModels) {
             convertCuratedModels(curatedFacts)
         }
@@ -281,7 +293,7 @@ object NullAwayLibraryModelsConverter {
         classLoader: ClassLoader = preferredClassLoader(),
     ): ConversionResult {
         val index = ClasspathIndex(classLoader)
-        val facts = FactCollector()
+        val facts = FactCollector(FactOrigin.HARDCODED_MODEL)
         convertAstubx(astubx, index, facts)
         val finalFacts = filterFactsRespectingOriginal(index, facts.sortedFacts())
         return ConversionResult(finalFacts.size, finalFacts)
@@ -291,7 +303,7 @@ object NullAwayLibraryModelsConverter {
         classLoader: ClassLoader = preferredClassLoader(),
     ): ConversionResult {
         val index = ClasspathIndex(classLoader)
-        val facts = FactCollector()
+        val facts = FactCollector(FactOrigin.HARDCODED_MODEL)
         convertDefaultLibraryModels(index, facts)
         val finalFacts = filterFactsRespectingOriginal(index, facts.sortedFacts())
         return ConversionResult(finalFacts.size, finalFacts)
@@ -1298,7 +1310,9 @@ object NullAwayLibraryModelsConverter {
         return count
     }
 
-    private class FactCollector {
+    private class FactCollector(
+        private val defaultOrigin: FactOrigin = FactOrigin.UNKNOWN,
+    ) {
         private val facts = LinkedHashMap<String, Fact>()
 
         val size: Int get() = facts.size
@@ -1306,11 +1320,23 @@ object NullAwayLibraryModelsConverter {
         fun all(): List<Fact> = facts.values.toList()
 
         fun record(fact: Fact) {
-            val key = fact.key()
-            val existing = facts[key]
-            if (existing == null || (existing.value == "nonNull" && fact.value == "nullable")) {
-                facts[key] = fact
+            val tagged = if (fact.origin == FactOrigin.UNKNOWN) {
+                fact.copy(origin = defaultOrigin)
+            } else {
+                fact
             }
+            val key = tagged.key()
+            val existing = facts[key]
+            if (existing == null || shouldReplace(existing, tagged)) {
+                facts[key] = tagged
+            }
+        }
+
+        private fun shouldReplace(existing: Fact, incoming: Fact): Boolean {
+            if (incoming.origin.priority != existing.origin.priority) {
+                return incoming.origin.priority > existing.origin.priority
+            }
+            return existing.value == "nonNull" && incoming.value == "nullable"
         }
 
         fun sortedFacts(): List<Fact> = facts.values.sortedWith(

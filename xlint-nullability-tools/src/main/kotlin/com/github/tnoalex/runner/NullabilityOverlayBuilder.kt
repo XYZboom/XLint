@@ -48,14 +48,19 @@ object NullabilityOverlayBuilder {
 
     private data class FieldKey(val owner: String, val name: String, val descriptor: String)
 
+    private data class ResolvedFact(
+        val value: String,
+        val origin: FactOrigin,
+    )
+
     private data class MethodFacts(
-        val returns: MutableMap<String, String> = LinkedHashMap(),
-        val parameters: MutableMap<Int, String> = LinkedHashMap(),
+        val returns: MutableMap<String, ResolvedFact> = LinkedHashMap(),
+        val parameters: MutableMap<Int, ResolvedFact> = LinkedHashMap(),
     )
 
     private class FactIndex(facts: Collection<StubFact>) {
         val methods = LinkedHashMap<MethodKey, MethodFacts>()
-        val fields = LinkedHashMap<FieldKey, String>()
+        val fields = LinkedHashMap<FieldKey, ResolvedFact>()
         var inputFacts: Int = 0
             private set
         var rejectedFacts: Int = 0
@@ -76,7 +81,7 @@ object NullabilityOverlayBuilder {
                     }
                     inputFacts++
                     val key = FieldKey(owner, fact.name, fact.descriptor)
-                    fields[key] = merge(fields[key], value)
+                    fields[key] = merge(fields[key], value, fact.origin)
                 } else {
                     inputFacts++
                     val key = MethodKey(owner, fact.name, fact.descriptor)
@@ -85,6 +90,7 @@ object NullabilityOverlayBuilder {
                         "return" -> methodFacts.returns["return"] = merge(
                             methodFacts.returns["return"],
                             value,
+                            fact.origin,
                         )
                         "parameter" -> {
                             val index = fact.parameterIndex
@@ -95,6 +101,7 @@ object NullabilityOverlayBuilder {
                             methodFacts.parameters[index] = merge(
                                 methodFacts.parameters[index],
                                 value,
+                                fact.origin,
                             )
                         }
                         else -> {
@@ -163,6 +170,7 @@ object NullabilityOverlayBuilder {
         classes: Map<String, ByteArray>,
         facts: Collection<StubFact>,
         outputJar: Path,
+        origin: StubOrigin = StubOrigin.LIBRARY_MODEL,
     ): OverlayResult {
         val index = FactIndex(facts)
         val parent = outputJar.toAbsolutePath().parent
@@ -172,6 +180,7 @@ object NullabilityOverlayBuilder {
         var annotationsWritten = 0
         try {
             JarOutputStream(Files.newOutputStream(temp)).use { out ->
+                writeOriginMarker(out, origin)
                 for ((owner, bytes) in classes.toSortedMap()) {
                     val entry = ZipEntry("$owner.class")
                     entry.time = 0L
@@ -199,13 +208,18 @@ object NullabilityOverlayBuilder {
      * project Java and dependency-source analysis, where NullAwayAnnotator has
      * already produced annotated classfiles in its work copy.
      */
-    fun packAnnotatedClasses(classDirs: List<Path>, outputJar: Path): OverlayResult {
+    fun packAnnotatedClasses(
+        classDirs: List<Path>,
+        outputJar: Path,
+        origin: StubOrigin = StubOrigin.ANALYSIS,
+    ): OverlayResult {
         val parent = outputJar.toAbsolutePath().parent
         if (parent != null) Files.createDirectories(parent)
         val temp = Files.createTempFile(parent ?: Path.of("."), outputJar.fileName.toString(), ".tmp")
         var classCount = 0
         try {
             JarOutputStream(Files.newOutputStream(temp)).use { out ->
+                writeOriginMarker(out, origin)
                 val entries = sortedMapOf<String, Path>()
                 for (dir in classDirs) {
                     if (!Files.isDirectory(dir)) continue
@@ -343,6 +357,14 @@ object NullabilityOverlayBuilder {
         )
     }
 
+    private fun writeOriginMarker(out: JarOutputStream, origin: StubOrigin) {
+        val entry = ZipEntry(StubOrigin.MARKER_ENTRY)
+        entry.time = 0L
+        out.putNextEntry(entry)
+        out.write((origin.marker + "\n").toByteArray(Charsets.UTF_8))
+        out.closeEntry()
+    }
+
     private fun deleteRecursively(path: Path) {
         if (!Files.exists(path)) return
         Files.walk(path).use { stream ->
@@ -386,13 +408,13 @@ object NullabilityOverlayBuilder {
                     if (fact == null || Type.getType(descriptor).sort in PRIMITIVE_SORTS) {
                         return base
                     }
-                    if (!shouldInject(existing.field(name, descriptor), fact)) return base
+                    if (!shouldInject(existing.field(name, descriptor), fact.value)) return base
                     return object : FieldVisitor(Opcodes.ASM9, base) {
                         override fun visitEnd() {
                             super.visitTypeAnnotation(
                                 TypeReference.newTypeReference(TypeReference.FIELD).value,
                                 null,
-                                annotationDescriptor(fact),
+                                annotationDescriptor(fact.value),
                                 false,
                             )?.visitEnd()
                             onAnnotationWritten()
@@ -417,13 +439,13 @@ object NullabilityOverlayBuilder {
                                 Type.getReturnType(descriptor).sort !in PRIMITIVE_SORTS &&
                                 shouldInject(
                                     existing.methodReturn(name, descriptor),
-                                    returnFact,
+                                    returnFact.value,
                                 )
                             ) {
                                 super.visitTypeAnnotation(
                                     TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
                                     null,
-                                    annotationDescriptor(returnFact),
+                                    annotationDescriptor(returnFact.value),
                                     false,
                                 )?.visitEnd()
                                 onAnnotationWritten()
@@ -434,7 +456,7 @@ object NullabilityOverlayBuilder {
                                 if (argumentType.sort in PRIMITIVE_SORTS) continue
                                 if (!shouldInject(
                                         existing.methodParameter(name, descriptor, parameterIndex),
-                                        fact,
+                                        fact.value,
                                     )
                                 ) {
                                     continue
@@ -442,7 +464,7 @@ object NullabilityOverlayBuilder {
                                 super.visitTypeAnnotation(
                                     TypeReference.newFormalParameterReference(parameterIndex).value,
                                     null,
-                                    annotationDescriptor(fact),
+                                    annotationDescriptor(fact.value),
                                     false,
                                 )?.visitEnd()
                                 onAnnotationWritten()
@@ -480,11 +502,19 @@ object NullabilityOverlayBuilder {
         else -> error("UNKNOWN must not be annotated")
     }
 
-    private fun merge(existing: String?, incoming: String): String {
-        if (existing == null) return incoming
-        if (existing == "unknown") return "unknown"
-        if (existing == incoming) return existing
-        return "unknown"
+    private fun merge(
+        existing: ResolvedFact?,
+        incomingValue: String,
+        incomingOrigin: FactOrigin,
+    ): ResolvedFact {
+        if (existing == null) return ResolvedFact(incomingValue, incomingOrigin)
+        if (incomingOrigin.priority > existing.origin.priority) {
+            return ResolvedFact(incomingValue, incomingOrigin)
+        }
+        if (incomingOrigin.priority < existing.origin.priority) return existing
+        if (existing.value == "unknown") return existing
+        if (existing.value == incomingValue) return existing
+        return ResolvedFact("unknown", existing.origin)
     }
 
     private fun normalizeOwner(owner: String): String {
