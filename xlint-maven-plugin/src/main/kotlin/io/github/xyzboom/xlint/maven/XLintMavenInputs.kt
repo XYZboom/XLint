@@ -36,6 +36,16 @@ internal object XLintMavenInputs {
             .map { resolve(basedir, it) }
             .filter { it.isDirectory }
             .forEach { roots += it.canonicalFile }
+        // Kotlin Maven builds may not register the sibling Kotlin source root.
+        // Derive it from the Maven model's configured Java source directory
+        // rather than assuming a fixed repository-relative path.
+        project.build.sourceDirectory?.takeIf { it.isNotBlank() }?.let { rawSourceDir ->
+            val javaSourceDir = resolve(basedir, rawSourceDir)
+            val kotlinDir = javaSourceDir.parentFile?.let { File(it, "kotlin") }
+            if (kotlinDir != null && kotlinDir.isDirectory) {
+                roots += kotlinDir.canonicalFile
+            }
+        }
         return roots.toList()
     }
 
