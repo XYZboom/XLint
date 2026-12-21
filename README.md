@@ -183,11 +183,11 @@ compile/runtime classpaths, JDK/language settings, report options, and annotated
 XLint's direct core runner in a **separate JVM** via a `JavaExec` task. It does not construct or parse
 XLint CLI arguments. The XLint runtime (Kotlin Analysis API/compiler/IntelliJ classes) stays in a
 dedicated `xlintToolClasspath` configuration, never on the Gradle daemon's plugin classpath.
-The direct core runner lives in the separate `xlint-gradle-runner` module; `xlint-cli` is not involved in
+The direct core runner lives in the separate `xlint-runner` module; `xlint-cli` is not involved in
 Gradle runs.
 
 The plugin resolves its runner automatically as a dependency from the project repositories
-(`com.github.tnoalex:xlint-gradle-runner:<toolVersion>`); users do not download or configure a jar:
+(`io.github.xyzboom:xlint-runner:<toolVersion>`); users do not download or configure a jar:
 
 ```kotlin
 plugins {
@@ -196,7 +196,7 @@ plugins {
 }
 
 repositories {
-    mavenCentral() // or the repository containing xlint-gradle-runner
+    mavenCentral() // or the repository containing xlint-runner
 }
 
 xlint {
@@ -234,7 +234,7 @@ artifacts, so sibling-project JARs are built before the analyzer starts and are 
 configuration. Set `dependsOnDependencies.set(false)` only when all dependency artifacts are
 guaranteed to exist already.
 
-Inside this multi-project build the runner project (`:xlint-gradle-runner`) is used directly; published
+Inside this multi-project build the runner project (`:xlint-runner`) is used directly; published
 plugins resolve the artifact coordinates from repositories.
 
 ```bash
@@ -262,9 +262,10 @@ Each issue is printed as `<severity>: <absolute-file>[:<line>] <issue-name> [<co
 is written unless at least one format is enabled; enabled formats are written under `outputDir` (default
 `build/reports/xlint`).
 
-Maven plugin support is a planned follow-up: it should collect the same source roots, classpath, JDK,
-language settings, and annotated stub JARs, and invoke the same structured runner in a separate JVM.
-Maven implementation can follow once the Gradle extension interface stabilizes.
+Maven support is provided by the `xlint-maven-plugin` module
+(`io.github.xyzboom:xlint-maven-plugin`). Its `xlint:check` goal collects Maven source roots,
+classpath and project defaults, writes the shared `xlint-run.json` contract and invokes the same
+`io.github.xyzboom:xlint-runner` in a separate JVM. See `xlint-maven-plugin/README.md`.
 
 #### Annotated stub pipeline
 

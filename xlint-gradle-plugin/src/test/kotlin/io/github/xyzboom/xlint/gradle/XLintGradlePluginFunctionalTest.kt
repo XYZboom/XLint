@@ -22,26 +22,26 @@ class XLintGradlePluginFunctionalTest {
         val runnerShadowJar = System.getProperty("xlint.runner.shadowJar")
             ?: error("xlint.runner.shadowJar system property is missing")
         // Publish the runner shadow jar into a local Maven repository so the
-        // plugin resolves its default com.github.tnoalex:xlint-gradle-runner
+        // plugin resolves its default io.github.xyzboom:xlint-runner
         // dependency exactly as a published plugin would. The sample project
         // does not configure or download a jar manually.
         val runnerVersion = "1.0-SNAPSHOT"
         val repoDir = File(projectDir, "repo")
         val artifactDir = File(
             repoDir,
-            "com/github/tnoalex/xlint-gradle-runner/$runnerVersion",
+            "io/github/xyzboom/xlint-runner/$runnerVersion",
         ).apply { mkdirs() }
         File(runnerShadowJar).copyTo(
-            File(artifactDir, "xlint-gradle-runner-$runnerVersion.jar"),
+            File(artifactDir, "xlint-runner-$runnerVersion.jar"),
             overwrite = true,
         )
-        File(artifactDir, "xlint-gradle-runner-$runnerVersion.pom").writeText(
+        File(artifactDir, "xlint-runner-$runnerVersion.pom").writeText(
             """
             <?xml version="1.0" encoding="UTF-8"?>
             <project xmlns="http://maven.apache.org/POM/4.0.0">
               <modelVersion>4.0.0</modelVersion>
-              <groupId>com.github.tnoalex</groupId>
-              <artifactId>xlint-gradle-runner</artifactId>
+              <groupId>io.github.xyzboom</groupId>
+              <artifactId>xlint-runner</artifactId>
               <version>$runnerVersion</version>
               <packaging>jar</packaging>
             </project>
@@ -254,19 +254,19 @@ class XLintGradlePluginFunctionalTest {
         val repoDir = File(projectDir, "repo")
         val artifactDir = File(
             repoDir,
-            "com/github/tnoalex/xlint-gradle-runner/$runnerVersion",
+            "io/github/xyzboom/xlint-runner/$runnerVersion",
         ).apply { mkdirs() }
         File(runnerShadowJar).copyTo(
-            File(artifactDir, "xlint-gradle-runner-$runnerVersion.jar"),
+            File(artifactDir, "xlint-runner-$runnerVersion.jar"),
             overwrite = true,
         )
-        File(artifactDir, "xlint-gradle-runner-$runnerVersion.pom").writeText(
+        File(artifactDir, "xlint-runner-$runnerVersion.pom").writeText(
             """
             <?xml version="1.0" encoding="UTF-8"?>
             <project xmlns="http://maven.apache.org/POM/4.0.0">
               <modelVersion>4.0.0</modelVersion>
-              <groupId>com.github.tnoalex</groupId>
-              <artifactId>xlint-gradle-runner</artifactId>
+              <groupId>io.github.xyzboom</groupId>
+              <artifactId>xlint-runner</artifactId>
               <version>$runnerVersion</version>
               <packaging>jar</packaging>
             </project>
@@ -573,19 +573,19 @@ class XLintGradlePluginFunctionalTest {
         val repoDir = File(projectDir, "repo")
         val artifactDir = File(
             repoDir,
-            "com/github/tnoalex/xlint-gradle-runner/$runnerVersion",
+            "io/github/xyzboom/xlint-runner/$runnerVersion",
         ).apply { mkdirs() }
         File(runnerShadowJar).copyTo(
-            File(artifactDir, "xlint-gradle-runner-$runnerVersion.jar"),
+            File(artifactDir, "xlint-runner-$runnerVersion.jar"),
             overwrite = true,
         )
-        File(artifactDir, "xlint-gradle-runner-$runnerVersion.pom").writeText(
+        File(artifactDir, "xlint-runner-$runnerVersion.pom").writeText(
             """
             <?xml version="1.0" encoding="UTF-8"?>
             <project xmlns="http://maven.apache.org/POM/4.0.0">
               <modelVersion>4.0.0</modelVersion>
-              <groupId>com.github.tnoalex</groupId>
-              <artifactId>xlint-gradle-runner</artifactId>
+              <groupId>io.github.xyzboom</groupId>
+              <artifactId>xlint-runner</artifactId>
               <version>$runnerVersion</version>
               <packaging>jar</packaging>
             </project>

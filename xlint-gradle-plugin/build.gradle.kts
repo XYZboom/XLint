@@ -3,7 +3,7 @@ plugins {
     `java-gradle-plugin`
 }
 
-group = "com.github.tnoalex"
+group = "io.github.xyzboom"
 version = "1.0-SNAPSHOT"
 
 repositories {
@@ -25,9 +25,9 @@ dependencies {
 }
 
 tasks.test {
-    dependsOn(":xlint-gradle-runner:shadowJar")
+    dependsOn(":xlint-runner:shadowJar")
     doFirst {
-        val archive = (project(":xlint-gradle-runner").tasks.getByName("shadowJar")
+        val archive = (project(":xlint-runner").tasks.getByName("shadowJar")
             as org.gradle.api.tasks.bundling.AbstractArchiveTask).archiveFile.get().asFile
         systemProperty("xlint.runner.shadowJar", archive.absolutePath)
     }

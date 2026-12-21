@@ -1,0 +1,126 @@
+package io.github.xyzboom.xlint.maven
+
+import org.apache.maven.plugin.MojoExecutionException
+import org.apache.maven.project.MavenProject
+import java.io.File
+import java.nio.file.Files
+
+internal data class XLintMavenSources(
+    val roots: List<File>,
+    val majorLanguage: String,
+    val withLanguage: String?,
+)
+
+/** Collects Maven compile inputs without tying them to Maven lifecycle internals. */
+internal object XLintMavenInputs {
+    fun collectSourceRoots(
+        project: MavenProject,
+        configuredRoots: List<String>?,
+        basedir: File,
+    ): List<File> {
+        val configured = configuredRoots?.filter { it.isNotBlank() }.orEmpty()
+        if (configured.isNotEmpty()) {
+            val resolved = configured.map { resolve(basedir, it).canonicalFile }.distinctBy { it.path }
+            val missing = resolved.filterNot { it.isDirectory }
+            if (missing.isNotEmpty()) {
+                throw MojoExecutionException(
+                    "Configured XLint sourceRoots do not exist: ${missing.joinToString { it.absolutePath }}"
+                )
+            }
+            return resolved
+        }
+        val roots = LinkedHashSet<File>()
+        project.compileSourceRoots.orEmpty()
+            .map { resolve(basedir, it) }
+            .filter { it.isDirectory }
+            .forEach { roots += it.canonicalFile }
+        // Kotlin Maven builds do not always register src/main/kotlin as a compiler source root.
+        val kotlinDir = File(basedir, "src/main/kotlin")
+        if (kotlinDir.isDirectory) roots += kotlinDir.canonicalFile
+        return roots.toList()
+    }
+
+    fun analyze(roots: List<File>): XLintMavenSources {
+        val flags = roots.associateWith { root ->
+            var kotlin = false
+            var java = false
+            Files.walk(root.toPath()).use { stream ->
+                stream.filter { Files.isRegularFile(it) }.forEach { file ->
+                    val name = file.fileName.toString()
+                    if (name.endsWith(".kt")) kotlin = true
+                    if (name.endsWith(".java")) java = true
+                }
+            }
+            kotlin to java
+        }
+        val ordered = roots.sortedByDescending { root ->
+            val rootFlags = flags.getValue(root)
+            rootFlags.first || rootFlags.second
+        }
+        val hasKotlin = flags.values.any { it.first }
+        val hasJava = flags.values.any { it.second }
+        return XLintMavenSources(
+            roots = ordered,
+            majorLanguage = if (hasKotlin || !hasJava) "kotlin" else "java",
+            withLanguage = if (hasKotlin && hasJava) "java" else null,
+        )
+    }
+
+    fun collectClasspath(project: MavenProject): List<String> {
+        val entries = LinkedHashSet<File>()
+        project.compileClasspathElements.orEmpty().map(::File).filter { it.exists() }.forEach {
+            entries += it.canonicalFile
+        }
+        project.runtimeClasspathElements.orEmpty().map(::File).filter { it.exists() }.forEach {
+            entries += it.canonicalFile
+        }
+        val classes = File(project.build.directory, "classes")
+        if (classes.isDirectory) entries += classes.canonicalFile
+        return entries.map { it.absolutePath }
+    }
+
+    fun defaultJvmTarget(project: MavenProject, configured: String?): String {
+        val raw = configured?.takeIf { it.isNotBlank() }
+            ?: sequenceOf(
+                "maven.compiler.release",
+                "maven.compiler.target",
+                "jdk.version",
+                "java.version",
+            ).mapNotNull { project.properties?.getProperty(it)?.trim()?.takeIf { value -> value.isNotEmpty() } }
+                .firstOrNull()
+            ?: return "1.8"
+        return if (raw == "8") "1.8" else raw
+    }
+
+    fun resolveIncludeFiles(basedir: File, rawFiles: List<String>?): List<String> {
+        return rawFiles.orEmpty().filter { it.isNotBlank() }.map { raw ->
+            val file = resolve(basedir, raw).canonicalFile
+            if (!file.isFile) {
+                throw MojoExecutionException(
+                    "Included file does not exist or is not a regular file: $raw (resolved to ${file.absolutePath})"
+                )
+            }
+            file.absolutePath
+        }
+    }
+
+    fun resolveExistingFiles(basedir: File, rawFiles: List<File>?, label: String): List<File> {
+        return rawFiles.orEmpty().map { file ->
+            val resolved = if (file.isAbsolute) file else resolve(basedir, file.path)
+            resolved.canonicalFile
+        }.also { files ->
+            val missing = files.filterNot { it.isFile }
+            if (missing.isNotEmpty()) {
+                throw MojoExecutionException(
+                    "$label files not found: ${missing.joinToString { it.absolutePath }}"
+                )
+            }
+        }.distinctBy { it.path }
+    }
+
+    private fun resolve(base: File, path: String): File =
+        File(path).let { if (it.isAbsolute) it else File(base, path) }
+}
+
+internal fun resolveAgainst(base: File, file: File): File =
+    if (file.isAbsolute) file else File(base, file.path)

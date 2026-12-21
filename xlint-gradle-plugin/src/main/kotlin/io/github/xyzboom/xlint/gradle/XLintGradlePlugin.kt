@@ -55,13 +55,13 @@ class XLintGradlePlugin : Plugin<Project> {
                 )
             })
             defaultDependencies(org.gradle.api.Action { dependencies ->
-                val runnerProject = project.rootProject.findProject(":xlint-gradle-runner")
+                val runnerProject = project.rootProject.findProject(":xlint-runner")
                 if (runnerProject != null) {
                     dependencies.add(project.dependencies.create(runnerProject))
                 } else {
                     dependencies.add(
                         project.dependencies.create(
-                            "$XLINT_RUNNER_GROUP:xlint-gradle-runner:${extension.toolVersion.get()}"
+                            "$XLINT_RUNNER_GROUP:xlint-runner:${extension.toolVersion.get()}"
                         )
                     )
                 }
@@ -327,7 +327,7 @@ class XLintGradlePlugin : Plugin<Project> {
 
     companion object {
         private const val XLINT_RUNNER_MAIN_CLASS = "com.github.tnoalex.runner.XLintRunner"
-        private const val XLINT_RUNNER_GROUP = "com.github.tnoalex"
+        private const val XLINT_RUNNER_GROUP = "io.github.xyzboom"
 
         private fun defaultToolVersion(): String {
             return XLintGradlePlugin::class.java.`package`?.implementationVersion ?: "1.0-SNAPSHOT"
