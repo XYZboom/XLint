@@ -235,10 +235,11 @@ internal object AndroidSourceSetSupport {
     }
 
     /**
-     * Reads the compile classpath from the build tool's preferred non-test
-     * JavaCompile task. This naturally includes generated classpath artifacts
-     * such as AGP's R.jar and compiled generated classes, without hard-coding
-     * their locations.
+     * Reads the compile classpath and compiled-output directory from the build
+     * tool's preferred non-test JavaCompile task. This naturally includes
+     * generated classpath artifacts such as AGP's R.jar, as well as compiled
+     * generated classes (BuildConfig, ViewBinding, etc.) in the task's own
+     * destination directory, without hard-coding their locations.
      */
     fun collectJavaCompileClasspath(project: Project): List<File> {
         val compileTasks = project.tasks.withType(JavaCompile::class.java)
@@ -246,7 +247,12 @@ internal object AndroidSourceSetSupport {
         val debugTasks = nonTest.filter { it.name.contains("debug", ignoreCase = true) }
         val selected = (debugTasks.ifEmpty { nonTest }).sortedBy { it.path }.firstOrNull()
             ?: return emptyList()
-        return selected.classpath.files
+        val entries = LinkedHashSet<File>()
+        entries.addAll(selected.classpath.files)
+        selected.destinationDirectory.orNull?.asFile
+            ?.takeIf { it.isDirectory }
+            ?.let(entries::add)
+        return entries
             .filter { it.exists() }
             .sortedBy { it.absolutePath }
     }

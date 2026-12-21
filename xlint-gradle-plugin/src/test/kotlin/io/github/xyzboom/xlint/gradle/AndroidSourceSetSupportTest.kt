@@ -30,7 +30,7 @@ class AndroidSourceSetSupportTest {
     }
 
     @Test
-    fun `collectJavaCompileClasspath reads generated jars from build task classpath`() {
+    fun `collectJavaCompileClasspath reads generated jars and compile output from build task`() {
         val projectDir = File(tempDir, "project").apply { mkdirs() }
         val generatedJar = File(projectDir, "custom-build-out/R.jar").apply {
             parentFile.mkdirs()
@@ -38,13 +38,25 @@ class AndroidSourceSetSupportTest {
         }
         val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
         project.pluginManager.apply("java")
-        project.tasks.named("compileJava", JavaCompile::class.java).configure {
+        val compileTask = project.tasks.named("compileJava", JavaCompile::class.java)
+        val outputDir = compileTask.get().destinationDirectory.get().asFile.apply {
+            mkdirs()
+            File(this, "generated/BuildConfig.class").apply {
+                parentFile.mkdirs()
+                writeText("class")
+            }
+        }
+        compileTask.configure {
             it.classpath += project.files(generatedJar)
         }
 
         val classpath = AndroidSourceSetSupport.collectJavaCompileClasspath(project)
 
         assertTrue(generatedJar.canonicalFile in classpath.map { it.canonicalFile })
+        assertTrue(
+            outputDir.canonicalFile in classpath.map { it.canonicalFile },
+            "JavaCompile destinationDirectory should be included; got $classpath",
+        )
     }
 
     @Test
