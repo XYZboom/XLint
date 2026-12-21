@@ -47,6 +47,8 @@ class XLintCheckMojo : AbstractMojo() {
     @JvmField var libraryModelsStubJar: File? = null
     @JvmField var libraryModelsLookupClasspath: List<File>? = null
     @JvmField var libraryModelsJSpecifyJdkAstubx: File? = null
+    @JvmField var includeDefaultStubs: Boolean? = null
+    @JvmField var includeReactorStubs: Boolean? = null
 
     override fun execute() {
         if (skip == true) {
@@ -105,6 +107,14 @@ class XLintCheckMojo : AbstractMojo() {
                 jspecifyJdkAstubx = astubx,
             )
             resolvedStubJars[modelsStub.absolutePath] = modelsStub
+        }
+
+        if (includeDefaultStubs != false) {
+            XLintMavenInputs.collectDefaultStubJars(
+                mavenProject,
+                session,
+                includeReactorStubs != false,
+            ).forEach { resolvedStubJars[it.absolutePath] = it }
         }
 
         val config = XLintRunConfig(

@@ -1,5 +1,6 @@
 package io.github.xyzboom.xlint.maven
 
+import org.apache.maven.execution.MavenSession
 import org.apache.maven.plugin.MojoExecutionException
 import org.apache.maven.project.MavenProject
 import java.io.File
@@ -154,6 +155,53 @@ internal object XLintMavenInputs {
                 )
             }
         }.distinctBy { it.path }
+    }
+
+
+    fun resolveExistingDirectories(basedir: File, rawDirs: List<File>?, label: String): List<File> {
+        return rawDirs.orEmpty().map { file ->
+            val resolved = resolveAgainst(basedir, file).canonicalFile
+            resolved
+        }.also { dirs ->
+            val missing = dirs.filterNot { it.isDirectory }
+            if (missing.isNotEmpty()) {
+                throw MojoExecutionException(
+                    "$label directories not found: ${missing.joinToString { it.absolutePath }}"
+                )
+            }
+        }.distinctBy { it.path }
+    }
+
+    fun collectDefaultStubJars(project: MavenProject, session: MavenSession?, includeReactor: Boolean): List<File> {
+        val result = LinkedHashMap<String, File>()
+        val annotatorDir = File(project.build.directory, "nullaway-annotator")
+        listOf("stub.jar").forEach { name ->
+            File(annotatorDir, name).takeIf { it.isFile }?.let { result[it.absolutePath] = it }
+        }
+        val dependencyDir = File(annotatorDir, "dependency-source-stubs")
+        dependencyDir.listFiles().orEmpty()
+            .filter { it.isFile && it.extension == "jar" }
+            .sortedBy { it.absolutePath }
+            .forEach { result[it.absolutePath] = it }
+        if (includeReactor && session != null) {
+            val reactor = session.projects.orEmpty()
+                .filter { it != project }
+                .associateBy { "${it.groupId}:${it.artifactId}" }
+            val dependencyCoordinates = project.artifacts.orEmpty()
+                .mapNotNull { artifact -> artifact.groupId?.let { group -> artifact.artifactId?.let { "$group:$it" } } }
+                .toSet()
+            for (coordinate in dependencyCoordinates) {
+                val upstream = reactor[coordinate] ?: continue
+                val upstreamDir = File(upstream.build.directory, "nullaway-annotator")
+                File(upstreamDir, "stub.jar").takeIf { it.isFile }?.let { result[it.absolutePath] = it }
+                val upstreamDependencies = File(upstreamDir, "dependency-source-stubs")
+                upstreamDependencies.listFiles().orEmpty()
+                    .filter { it.isFile && it.extension == "jar" }
+                    .sortedBy { it.absolutePath }
+                    .forEach { result[it.absolutePath] = it }
+            }
+        }
+        return result.values.sortedBy { it.absolutePath }
     }
 
     private fun resolve(base: File, path: String): File =

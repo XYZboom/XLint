@@ -78,3 +78,45 @@ pass the file through `stubJars`.
 The goal is non-aggregating and runs once per module. Modules without source
 roots are skipped automatically; every analyzed module writes its own config,
 manifest, and report under that module's `target/`.
+
+## NullAwayAnnotator pipeline
+
+Maven exposes the shared NullAwayAnnotator workflow as two goals:
+
+```xml
+<execution>
+  <id>annotate</id>
+  <phase>process-classes</phase>
+  <goals><goal>annotate</goal></goals>
+  <configuration>
+    <buildCommand>mvn -q -DskipTests compile</buildCommand>
+    <annotatorJar>/path/to/annotator-core-1.3.19.jar</annotatorJar>
+  </configuration>
+</execution>
+<execution>
+  <id>stub</id>
+  <phase>process-classes</phase>
+  <goals><goal>stub</goal></goals>
+  <configuration>
+    <classesDirs>
+      <classesDir>target/nullaway-annotator/work/target/classes</classesDir>
+    </classesDirs>
+  </configuration>
+</execution>
+```
+
+`xlint:annotate` copies the project into `target/nullaway-annotator/work`, runs
+NullAwayAnnotator with the supplied nested build command, and (unless
+`emitStub=false`) converts the annotated classes into
+`target/nullaway-annotator/stub.jar`. The nested Maven build must configure
+NullAway/AnnotatorScanner to write configs under
+`target/nullaway-annotator/annotator/` in the copied project.
+
+`xlint:stub` can also run independently on explicit `classesDirs` (default
+`target/classes`) to package annotated class files.
+
+`xlint:check` automatically includes existing
+`target/nullaway-annotator/stub.jar`, dependency-source stub JARs under
+`target/nullaway-annotator/dependency-source-stubs/`, and stub JARs produced by
+upstream modules in the Maven reactor (unless `includeDefaultStubs=false` or
+`includeReactorStubs=false`).

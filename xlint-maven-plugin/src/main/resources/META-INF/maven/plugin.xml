@@ -52,6 +52,8 @@
         <parameter><name>libraryModelsStubJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Output path for generated library models stub JAR.</description></parameter>
         <parameter><name>libraryModelsLookupClasspath</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Lookup classpath for Android/JDK library model owners.</description></parameter>
         <parameter><name>libraryModelsJSpecifyJdkAstubx</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Optional explicit jspecify-jdk.astubx file.</description></parameter>
+        <parameter><name>includeDefaultStubs</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Include generated local stub.jar and dependency-source stubs when present (default true).</description></parameter>
+        <parameter><name>includeReactorStubs</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Include annotated stub JARs produced by upstream Maven reactor modules (default true).</description></parameter>
       </parameters>
       <configuration>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
@@ -88,6 +90,84 @@
         <parameter><name>skipJSpecifyJdk</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip JSpecify JDK models.</description></parameter>
         <parameter><name>skipDefaultLibraryModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip DefaultLibraryModels.</description></parameter>
         <parameter><name>skipCuratedModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip curated models.</description></parameter>
+      </parameters>
+      <configuration>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+        <plugin implementation="org.apache.maven.plugin.descriptor.PluginDescriptor" default-value="${plugin}"/>
+        <skip implementation="java.lang.Boolean" default-value="false">${xlint.skip}</skip>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>annotate</goal>
+      <description>Run NullAwayAnnotator on a disposable project copy and emit an annotated stub JAR.</description>
+      <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>process-classes</phase>
+      <implementation>io.github.xyzboom.xlint.maven.XLintAnnotateMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <parameters>
+        <parameter><name>project</name><type>org.apache.maven.project.MavenProject</type><required>true</required><editable>false</editable><description>Current Maven project.</description></parameter>
+        <parameter><name>session</name><type>org.apache.maven.execution.MavenSession</type><required>false</required><editable>false</editable><description>Current Maven session.</description></parameter>
+        <parameter><name>plugin</name><type>org.apache.maven.plugin.descriptor.PluginDescriptor</type><required>true</required><editable>false</editable><description>Plugin descriptor used to resolve the shared runner artifact.</description></parameter>
+        <parameter><name>runnerJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Optional executable xlint-runner JAR.</description></parameter>
+        <parameter><name>javaHome</name><type>java.io.File</type><required>false</required><editable>true</editable><description>JDK used by the runner and nested build.</description></parameter>
+        <parameter><name>maxHeap</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Runner JVM max heap.</description></parameter>
+        <parameter><name>skip</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip annotate.</description></parameter>
+        <parameter><name>buildCommand</name><type>java.lang.String</type><required>true</required><editable>true</editable><description>Nested build command run in the disposable project copy.</description></parameter>
+        <parameter><name>annotatorJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>NullAwayAnnotator executable JAR; defaults to local Maven repository annotator-core.</description></parameter>
+        <parameter><name>annotatorVersion</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>annotator-core version to resolve from the local repository.</description></parameter>
+        <parameter><name>rootProjectDir</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Project root to copy; defaults to current module basedir.</description></parameter>
+        <parameter><name>projectPathFromRoot</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Current module path relative to rootProjectDir.</description></parameter>
+        <parameter><name>workDir</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Disposable work copy directory.</description></parameter>
+        <parameter><name>annotatorOutputDir</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Annotator output directory relative to copied project (default target/nullaway-annotator/annotator).</description></parameter>
+        <parameter><name>nullableAnnotation</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Annotation inserted for nullable elements.</description></parameter>
+        <parameter><name>initializer</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Initializer annotation passed to the annotator.</description></parameter>
+        <parameter><name>suppressRemainingErrors</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Enable annotator suppression pass.</description></parameter>
+        <parameter><name>suppressRemainingAnnotation</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Suppression annotation.</description></parameter>
+        <parameter><name>languageLevel</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Java language level passed to annotator.</description></parameter>
+        <parameter><name>kotlinSkeletonJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Optional Kotlin skeleton JAR for Gradle nested builds.</description></parameter>
+        <parameter><name>emitStub</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Convert annotated classes to stub.jar (default true).</description></parameter>
+        <parameter><name>stubJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Output annotated stub JAR (default target/nullaway-annotator/stub.jar).</description></parameter>
+        <parameter><name>classesDirs</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Explicit annotated classes directories; defaults to copied target/classes.</description></parameter>
+      </parameters>
+      <configuration>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+        <session implementation="org.apache.maven.execution.MavenSession" default-value="${session}"/>
+        <plugin implementation="org.apache.maven.plugin.descriptor.PluginDescriptor" default-value="${plugin}"/>
+        <skip implementation="java.lang.Boolean" default-value="false">${xlint.skip}</skip>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>stub</goal>
+      <description>Convert annotated class directories into an annotated stub JAR.</description>
+      <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>process-classes</phase>
+      <implementation>io.github.xyzboom.xlint.maven.XLintStubMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <parameters>
+        <parameter><name>project</name><type>org.apache.maven.project.MavenProject</type><required>true</required><editable>false</editable><description>Current Maven project.</description></parameter>
+        <parameter><name>plugin</name><type>org.apache.maven.plugin.descriptor.PluginDescriptor</type><required>true</required><editable>false</editable><description>Plugin descriptor used to resolve the shared runner artifact.</description></parameter>
+        <parameter><name>runnerJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Optional executable xlint-runner JAR.</description></parameter>
+        <parameter><name>javaHome</name><type>java.io.File</type><required>false</required><editable>true</editable><description>JDK used by the converter.</description></parameter>
+        <parameter><name>maxHeap</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Converter JVM max heap.</description></parameter>
+        <parameter><name>skip</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip stub conversion.</description></parameter>
+        <parameter><name>outputFile</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Output annotated stub JAR.</description></parameter>
+        <parameter><name>classesDirs</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Annotated classes directories (default target/classes).</description></parameter>
       </parameters>
       <configuration>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
