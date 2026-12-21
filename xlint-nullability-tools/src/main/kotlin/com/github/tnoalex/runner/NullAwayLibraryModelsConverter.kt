@@ -5,6 +5,8 @@ import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.TypePath
+import org.objectweb.asm.TypeReference
 import org.objectweb.asm.signature.SignatureReader
 import org.objectweb.asm.signature.SignatureVisitor
 import java.io.DataInputStream
@@ -27,8 +29,9 @@ import java.util.zip.ZipFile
  * - the bundled JSpecify JDK models resource (`jspecify-jdk.astubx`) shipped by
  *   `com.uber.nullaway:nullaway`;
  * - `LibraryModelsHandler.DefaultLibraryModels`;
- * - declaration nullability annotations in Android SDK stub JARs
- *   (`android.annotation.Nullable` / `NonNull` and `Recently*` variants);
+ * - declaration and top-level type-use nullability annotations in Android SDK
+ *   stub JARs (`android.annotation.Nullable` / `NonNull` and `Recently*`
+ *   variants);
  * - a small exact-subject table for proven hot APIs that are unannotated in
  *   those SDK/JDK artifacts.
  *
@@ -263,8 +266,9 @@ object NullAwayLibraryModelsConverter {
         modelFacts.all().forEach(merged::record)
         androidFacts.all().forEach(merged::record)
         curatedFacts.all().forEach(merged::record)
+        val finalFacts = filterFactsRespectingOriginal(index, merged.sortedFacts())
         return CombinedConversionResult(
-            facts = merged.sortedFacts(),
+            facts = finalFacts,
             jspecifyJdkFacts = jdkFacts.size,
             defaultLibraryModelsFacts = modelFacts.size,
             androidFacts = androidFacts.size,
@@ -276,17 +280,33 @@ object NullAwayLibraryModelsConverter {
         astubx: InputStream,
         classLoader: ClassLoader = preferredClassLoader(),
     ): ConversionResult {
+        val index = ClasspathIndex(classLoader)
         val facts = FactCollector()
-        convertAstubx(astubx, ClasspathIndex(classLoader), facts)
-        return ConversionResult(facts.size, facts.sortedFacts())
+        convertAstubx(astubx, index, facts)
+        val finalFacts = filterFactsRespectingOriginal(index, facts.sortedFacts())
+        return ConversionResult(finalFacts.size, finalFacts)
     }
 
     fun convertDefaultLibraryModels(
         classLoader: ClassLoader = preferredClassLoader(),
     ): ConversionResult {
+        val index = ClasspathIndex(classLoader)
         val facts = FactCollector()
-        convertDefaultLibraryModels(ClasspathIndex(classLoader), facts)
-        return ConversionResult(facts.size, facts.sortedFacts())
+        convertDefaultLibraryModels(index, facts)
+        val finalFacts = filterFactsRespectingOriginal(index, facts.sortedFacts())
+        return ConversionResult(finalFacts.size, finalFacts)
+    }
+
+    /**
+     * Explicit annotations already present in the original classfile always win.
+     * Model sources must not turn an original @Nullable into a conflicting
+     * @NonNull fact (or vice versa).
+     */
+    private fun filterFactsRespectingOriginal(
+        index: ClasspathIndex,
+        facts: List<Fact>,
+    ): List<Fact> = facts.filterNot { fact ->
+        index.originalAnnotations(fact).any { it.value != fact.value }
     }
 
     private fun openBundledJSpecifyJdkModels(classLoader: ClassLoader): InputStream? {
@@ -681,7 +701,7 @@ object NullAwayLibraryModelsConverter {
     // ---------------------------------------------------------------------
 
     /**
-     * Android SDK stubs carry declaration annotations such as
+     * Android SDK stubs carry declaration or type-use annotations such as
      * `android.annotation.Nullable` / `NonNull` (and AndroidX `Recently*`
      * aliases) even though the Gradle dependency source analyzer never sees
      * `android.jar`. Emit those direct facts so the backend can resolve common
@@ -751,6 +771,18 @@ object NullAwayLibraryModelsConverter {
                     return null
                 }
 
+                override fun visitTypeAnnotation(
+                    typeRef: Int,
+                    typePath: TypePath?,
+                    descriptor: String,
+                    visible: Boolean,
+                ): org.objectweb.asm.AnnotationVisitor? {
+                    if (typePath == null && TypeReference(typeRef).sort == TypeReference.FIELD) {
+                        annotationValue = mergeAnnotationValue(annotationValue, classifyAnnotation(descriptor))
+                    }
+                    return null
+                }
+
                 override fun visitEnd() {
                     val resolved = annotationValue ?: return
                     facts.record(
@@ -798,6 +830,33 @@ object NullAwayLibraryModelsConverter {
                             parameterValues[parameter],
                             classifyAnnotation(descriptor),
                         ) ?: return null
+                    }
+                    return null
+                }
+
+                override fun visitTypeAnnotation(
+                    typeRef: Int,
+                    typePath: TypePath?,
+                    descriptor: String,
+                    visible: Boolean,
+                ): org.objectweb.asm.AnnotationVisitor? {
+                    if (typePath != null) return null
+                    when (TypeReference(typeRef).sort) {
+                        TypeReference.METHOD_RETURN -> {
+                            returnValue = mergeAnnotationValue(
+                                returnValue,
+                                classifyAnnotation(descriptor),
+                            )
+                        }
+                        TypeReference.METHOD_FORMAL_PARAMETER -> {
+                            val parameter = TypeReference(typeRef).formalParameterIndex
+                            if (parameter in parameterDescriptors.indices) {
+                                parameterValues[parameter] = mergeAnnotationValue(
+                                    parameterValues[parameter],
+                                    classifyAnnotation(descriptor),
+                                ) ?: return null
+                            }
+                        }
                     }
                     return null
                 }
@@ -1221,20 +1280,8 @@ object NullAwayLibraryModelsConverter {
         value: String,
     ): Fact = Fact(owner, name, descriptor, "method", elementKind, parameterIndex, value)
 
-    private fun classifyAnnotation(annotation: String): String? {
-        val simple = annotation
-            .removePrefix("@")
-            .removePrefix("L")
-            .removeSuffix(";")
-            .substringAfterLast('.')
-            .substringAfterLast('/')
-            .lowercase()
-        return when (simple) {
-            "nullable", "checkfornull", "allownull", "recentlynullable" -> "nullable"
-            "nonnull", "notnull", "recentlynonnull" -> "nonNull"
-            else -> null
-        }
-    }
+    private fun classifyAnnotation(annotation: String): String? =
+        classifyNullabilityAnnotation(annotation)
 
     private fun parameterCount(descriptor: String): Int {
         var index = 1
@@ -1284,6 +1331,29 @@ object NullAwayLibraryModelsConverter {
         private val methodCache = HashMap<String, List<ClassMethod>>()
         private val fieldCache = HashMap<String, Map<String, ClassField>>()
         private val classTypeParameterCache = HashMap<String, List<String>>()
+        private val nullabilityCache = HashMap<String, ClassFileNullability>()
+
+        fun originalAnnotations(fact: Fact): List<NullabilityAnnotation> {
+            if (fact.subjectKind == "field" || fact.elementKind == "field") {
+                return nullability(fact.owner)?.field(fact.name, fact.descriptor).orEmpty()
+            }
+            val nullability = nullability(fact.owner) ?: return emptyList()
+            return when (fact.elementKind) {
+                "return" -> nullability.methodReturn(fact.name, fact.descriptor)
+                "parameter" -> fact.parameterIndex?.let {
+                    nullability.methodParameter(fact.name, fact.descriptor, it)
+                }.orEmpty()
+                else -> emptyList()
+            }
+        }
+
+        private fun nullability(owner: String): ClassFileNullability? {
+            if (nullabilityCache.containsKey(owner)) return nullabilityCache[owner]
+            val data = classBytes(owner) ?: return null
+            val parsed = ClassFileNullability.read(data)
+            nullabilityCache[owner] = parsed
+            return parsed
+        }
 
         fun resolveClass(javaName: String): String? {
             if (resolvedNames.containsKey(javaName)) return resolvedNames[javaName]

@@ -139,7 +139,7 @@ class NullabilityOverlayKaaIntegrationTest {
         )
         val compilerSpec = KotlinCompilerSpec(
             srcPath = kotlinDir,
-            classpath = listOf(kotlinDir, overlayJar, jspecifyJar),
+            classpath = listOf(kotlinDir, sourceJar, jspecifyJar),
             jdkHome = Path.of(System.getProperty("java.home")),
             kotlinStdLibPath = Path.of(
                 CharRange::class.java.protectionDomain.codeSource.location.toURI()
