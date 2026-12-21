@@ -1,7 +1,9 @@
 package io.github.xyzboom.xlint.gradle
 
 import org.gradle.testfixtures.ProjectBuilder
+import org.gradle.api.tasks.compile.JavaCompile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -25,6 +27,24 @@ class AndroidSourceSetSupportTest {
         val resolved = AndroidSourceSetSupport.resolveAndroidJar(project)
 
         assertEquals(androidJar.canonicalFile, resolved?.canonicalFile)
+    }
+
+    @Test
+    fun `collectJavaCompileClasspath reads generated jars from build task classpath`() {
+        val projectDir = File(tempDir, "project").apply { mkdirs() }
+        val generatedJar = File(projectDir, "custom-build-out/R.jar").apply {
+            parentFile.mkdirs()
+            writeText("jar")
+        }
+        val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        project.pluginManager.apply("java")
+        project.tasks.named("compileJava", JavaCompile::class.java).configure {
+            it.classpath += project.files(generatedJar)
+        }
+
+        val classpath = AndroidSourceSetSupport.collectJavaCompileClasspath(project)
+
+        assertTrue(generatedJar.canonicalFile in classpath.map { it.canonicalFile })
     }
 
     @Test

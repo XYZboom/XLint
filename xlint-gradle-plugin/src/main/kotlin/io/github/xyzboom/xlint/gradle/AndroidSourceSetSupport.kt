@@ -3,6 +3,7 @@ package io.github.xyzboom.xlint.gradle
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.compile.JavaCompile
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -66,6 +67,7 @@ internal object AndroidSourceSetSupport {
         if (classpath.none { it.name == "android.jar" }) {
             resolveAndroidJar(project)?.let(classpath::add)
         }
+        collectJavaCompileClasspath(project).forEach(classpath::add)
         for (configuration in configurations) {
             try {
                 configuration.incoming.artifactView { view -> view.lenient(true) }
@@ -230,6 +232,23 @@ internal object AndroidSourceSetSupport {
             .filter { it.isDirectory && it.name == "classes" }
             .forEach(result::add)
         return result.toList()
+    }
+
+    /**
+     * Reads the compile classpath from the build tool's preferred non-test
+     * JavaCompile task. This naturally includes generated classpath artifacts
+     * such as AGP's R.jar and compiled generated classes, without hard-coding
+     * their locations.
+     */
+    fun collectJavaCompileClasspath(project: Project): List<File> {
+        val compileTasks = project.tasks.withType(JavaCompile::class.java)
+        val nonTest = compileTasks.filter { !it.name.contains("test", ignoreCase = true) }
+        val debugTasks = nonTest.filter { it.name.contains("debug", ignoreCase = true) }
+        val selected = (debugTasks.ifEmpty { nonTest }).sortedBy { it.path }.firstOrNull()
+            ?: return emptyList()
+        return selected.classpath.files
+            .filter { it.exists() }
+            .sortedBy { it.absolutePath }
     }
 
     private fun collectDirSet(
