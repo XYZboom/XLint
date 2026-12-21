@@ -53,6 +53,7 @@ internal object AndroidVariantCompileTasks {
         val components = project.extensions.findByName("androidComponents") ?: return
         if (project.extensions.extraProperties.has(EXTRA_KEY)) return
         val tasks = LinkedHashMap<String, AndroidVariantCompileTask>()
+        val pending = LinkedHashMap<String, PendingAndroidVariant>()
         project.extensions.extraProperties.set(EXTRA_KEY, tasks)
         try {
             val selector = components.javaClass.methods
@@ -65,18 +66,42 @@ internal object AndroidVariantCompileTasks {
                     Action::class.java.isAssignableFrom(it.parameterTypes[1])
             } ?: return
             val action = Action<Any> { variant ->
-                captureVariant(variant, tasks)
+                captureVariant(variant, tasks, pending)
             }
             onVariants.invoke(components, selector, action)
             // AGP invokes configureJavaCompileTask callbacks lazily when the
-            // JavaCompile task is realized. Realize the compile tasks after
-            // evaluation so selection sees the build tool's variant tasks
-            // before task graph calculation instead of relying on task names.
+            // JavaCompile task is realized. AGP 8.13+ no longer exposes that
+            // callback on the public variant API, so fall back to the task
+            // name computed by the variant API and resolve it after
+            // evaluation. Realize compile tasks so configure callbacks (when
+            // available) have fired before selection.
             project.afterEvaluate {
                 try {
                     project.tasks.withType(JavaCompile::class.java).forEach { }
                 } catch (_: Throwable) {
                     // Ignore and keep whatever variants were already captured.
+                }
+                for ((name, variant) in pending) {
+                    if (tasks.containsKey(name)) continue
+                    val task = try {
+                        project.tasks.findByName(variant.taskName) as? JavaCompile
+                    } catch (_: Throwable) {
+                        null
+                    } ?: try {
+                        project.tasks.withType(JavaCompile::class.java)
+                            .firstOrNull { it.name == variant.taskName }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (task != null) {
+                        tasks[name] = AndroidVariantCompileTask(
+                            variantName = name,
+                            debuggable = variant.debuggable,
+                            task = task,
+                            compileConfiguration = variant.compileConfiguration,
+                            runtimeConfiguration = variant.runtimeConfiguration,
+                        )
+                    }
                 }
             }
         } catch (_: Throwable) {
@@ -85,9 +110,17 @@ internal object AndroidVariantCompileTasks {
         }
     }
 
+    private data class PendingAndroidVariant(
+        val taskName: String,
+        val debuggable: Boolean,
+        val compileConfiguration: Configuration?,
+        val runtimeConfiguration: Configuration?,
+    )
+
     private fun captureVariant(
         variant: Any,
         tasks: MutableMap<String, AndroidVariantCompileTask>,
+        pending: MutableMap<String, PendingAndroidVariant>,
     ) {
         try {
             val name = variant.javaClass.methods
@@ -98,12 +131,19 @@ internal object AndroidVariantCompileTasks {
                 .firstOrNull { it.name == "getDebuggable" && it.parameterCount == 0 }
                 ?.invoke(variant) as? Boolean
                 ?: false
+            val compileConfiguration = invokeNoArg(variant, "getCompileConfiguration") as? Configuration
+            val runtimeConfiguration = invokeNoArg(variant, "getRuntimeConfiguration") as? Configuration
+            val taskName = computeJavaCompileTaskName(variant, name)
+            pending[name] = PendingAndroidVariant(
+                taskName = taskName,
+                debuggable = debuggable,
+                compileConfiguration = compileConfiguration,
+                runtimeConfiguration = runtimeConfiguration,
+            )
             val configure = variant.javaClass.methods.firstOrNull {
                 it.name == "configureJavaCompileTask" && it.parameterCount == 1
             } ?: return
-            val compileConfiguration = invokeNoArg(variant, "getCompileConfiguration") as? Configuration
-            val runtimeConfiguration = invokeNoArg(variant, "getRuntimeConfiguration") as? Configuration
-            val callback: (Any) -> Unit = { task ->
+            val callback = Action<Any> { task ->
                 if (task is JavaCompile) {
                     tasks[name] = AndroidVariantCompileTask(
                         variantName = name,
@@ -118,6 +158,24 @@ internal object AndroidVariantCompileTasks {
         } catch (_: Throwable) {
             // Ignore variants whose compile task cannot be exposed.
         }
+    }
+
+    private fun computeJavaCompileTaskName(variant: Any, variantName: String): String {
+        val computed = try {
+            variant.javaClass.methods
+                .firstOrNull {
+                    it.name == "computeTaskName" &&
+                        it.parameterCount == 2 &&
+                        it.parameterTypes[0] == String::class.java &&
+                        it.parameterTypes[1] == String::class.java
+                }
+                ?.invoke(variant, "compile", "JavaWithJavac") as? String
+        } catch (_: Throwable) {
+            null
+        }
+        if (!computed.isNullOrBlank()) return computed
+        val capitalized = variantName.replaceFirstChar { it.uppercaseChar() }
+        return "compile${capitalized}JavaWithJavac"
     }
 
     fun tasks(project: Project): List<AndroidVariantCompileTask> {
