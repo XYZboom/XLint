@@ -100,7 +100,7 @@ class NullabilityOverlayClasspathTest {
         )
         val stubJar = result.stubJar
         assertTrue(stubJar != null && Files.isRegularFile(stubJar))
-        assertEquals(stubJar, result.classpath.first())
+        assertTrue(result.classpath.isEmpty())
     }
 
     private fun sha256(path: Path): String {
