@@ -297,6 +297,13 @@ class XLintGradlePlugin : Plugin<Project> {
         val kotlinExtension = sourceSet.extensions.findByName("kotlin")
         if (kotlinExtension is SourceDirectorySet) {
             kotlinExtension.srcDirs.filter { it.exists() && it.isDirectory }.forEach(dirs::add)
+        } else {
+            // Model-first fallback for projects that do not attach a Kotlin
+            // directory set to the Gradle source set.
+            val conventional = project.file("src/${sourceSet.name}/kotlin")
+            if (conventional.exists() && conventional.isDirectory) {
+                dirs.add(conventional)
+            }
         }
         return dirs.toList()
     }
