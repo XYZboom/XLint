@@ -28,7 +28,6 @@ data class XLintGradleRunConfig(
     val overlayCacheDir: String? = null,
     val extendRulePath: String? = null,
     val nullability: XLintGradleNullabilityConfig = XLintGradleNullabilityConfig(),
-    val useNullabilityQuery: Boolean = false,
 )
 
 data class XLintGradleNullabilityConfig(

@@ -112,8 +112,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             return when (context.nullabilityOf(javaFunction, element)) {
                 JavaNullability.NULLABLE -> true
                 JavaNullability.NONNULL -> false
-                JavaNullability.UNKNOWN ->
-                    context.javaNullability.isEmpty() && isNullableOrPlatform(javaType)
+                JavaNullability.UNKNOWN -> isNullableOrPlatform(javaType)
             }
         }
 

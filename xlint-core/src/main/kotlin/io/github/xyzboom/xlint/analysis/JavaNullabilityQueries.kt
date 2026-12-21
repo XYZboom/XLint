@@ -1,7 +1,6 @@
 package io.github.xyzboom.xlint.analysis
 
-import com.intellij.psi.PsiCompiledElement
-import com.intellij.psi.PsiCompiledFile
+import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
@@ -15,7 +14,6 @@ import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
-import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaErrorType
@@ -25,40 +23,57 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtProperty
 
 /**
- * Unified entry points for querying Java declaration nullability.
+ * Unified entry points for reading Java declaration nullability.
  *
- * Rules should use these helpers instead of resolving [Subject] and [Element]
- * manually, so that PSI elements, Kotlin Analysis API symbols and Kotlin
- * expressions all go through the same mapping and backend fallback rules.
+ * Annotated stub classfiles are the single source of truth. Kotlin-side queries
+ * read the type KAA resolved from those classfiles; Java PSI queries read the
+ * Java declaration annotations directly. There is no backend lookup fallback.
  */
 
 fun XLintContext.nullabilityOf(psiElement: PsiElement?): JavaNullability {
     return when (psiElement) {
-        is PsiMethod -> psiElement.toJavaMethodSubject()
-            ?.let { queryNullability(it, Element.Return, psiElement.nullabilityScope()) }
-            ?: JavaNullability.UNKNOWN
+        is PsiMethod -> {
+            val annotations = psiElement.modifierList.annotations.toList() +
+                psiElement.returnTypeElement?.annotations.orEmpty().toList()
+            annotations.toNullability()
+        }
 
-        is PsiField -> psiElement.toJavaFieldSubject()
-            ?.let { queryNullability(it, Element.Field, psiElement.nullabilityScope()) }
-            ?: JavaNullability.UNKNOWN
+        is PsiField -> {
+            val annotations = psiElement.modifierList?.annotations.orEmpty().toList() +
+                psiElement.typeElement?.annotations.orEmpty().toList()
+            annotations.toNullability()
+        }
 
         is PsiParameter -> {
-            val method = psiElement.declarationScope as? PsiMethod
-                ?: return JavaNullability.UNKNOWN
-            val index = method.parameterList.parameters.indexOf(psiElement)
-            if (index < 0) return JavaNullability.UNKNOWN
-            method.toJavaMethodSubject()
-                ?.let { queryNullability(it, Element.Parameter(index), method.nullabilityScope()) }
-                ?: JavaNullability.UNKNOWN
+            val annotations = psiElement.modifierList?.annotations.orEmpty().toList() +
+                psiElement.typeElement?.annotations.orEmpty().toList()
+            annotations.toNullability()
         }
 
         else -> JavaNullability.UNKNOWN
     }
 }
 
+private fun Iterable<PsiAnnotation>.toNullability(): JavaNullability {
+    for (annotation in this) {
+        val qualifiedName = annotation.qualifiedName ?: continue
+        when {
+            qualifiedName.endsWith(".Nullable") ||
+                qualifiedName.endsWith("CheckForNull") ||
+                qualifiedName.endsWith(".NullAllowed") -> return JavaNullability.NULLABLE
+
+            qualifiedName.endsWith(".NonNull") ||
+                qualifiedName.endsWith(".NotNull") ||
+                qualifiedName.endsWith(".Nonnull") -> return JavaNullability.NONNULL
+        }
+    }
+    return JavaNullability.UNKNOWN
+}
+
 /**
- * Returns a direct Java field/getter fact for [symbol], or follows an immutable
- * platform-typed Kotlin property initializer when no direct fact exists.
+ * Returns stub-derived nullability for a Java field/getter, or follows an
+ * immutable platform-typed Kotlin property initializer when no stub type is
+ * available.
  */
 fun XLintContext.nullabilityOf(symbol: KaVariableSymbol): JavaNullability {
     return nullabilityOfVariable(symbol, HashSet())
@@ -68,18 +83,6 @@ private fun XLintContext.nullabilityOfVariable(
     symbol: KaVariableSymbol,
     visited: MutableSet<PsiElement>,
 ): JavaNullability {
-    val direct = when (symbol) {
-        is KaSyntheticJavaPropertySymbol -> symbol.toJavaGetterSubject()
-            ?.let { queryNullability(it, Element.Return, symbol.javaGetterSymbol.nullabilityScope()) }
-            ?: JavaNullability.UNKNOWN
-
-        is KaJavaFieldSymbol -> symbol.toJavaFieldSubject()
-            ?.let { queryNullability(it, Element.Field, symbol.nullabilityScope()) }
-            ?: JavaNullability.UNKNOWN
-
-        else -> JavaNullability.UNKNOWN
-    }
-    if (direct != JavaNullability.UNKNOWN) return direct
     if (symbol is KaSyntheticJavaPropertySymbol || symbol is KaJavaFieldSymbol) {
         val fromStub = nullabilityFromStubType(symbol)
         if (fromStub != JavaNullability.UNKNOWN) return fromStub
@@ -88,11 +91,8 @@ private fun XLintContext.nullabilityOfVariable(
 }
 
 fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): JavaNullability {
-    val subject = symbol.toJavaMethodSubject() ?: return JavaNullability.UNKNOWN
-    val fromBackend = queryNullability(subject, element, symbol.nullabilityScope())
-    if (fromBackend != JavaNullability.UNKNOWN) return fromBackend
-    val fromStub = nullabilityFromStubType(symbol, element)
-    return if (fromStub != JavaNullability.UNKNOWN) fromStub else JavaNullability.UNKNOWN
+    if (symbol.toJavaMethodSubject() == null) return JavaNullability.UNKNOWN
+    return nullabilityFromStubType(symbol, element)
 }
 
 private fun XLintContext.nullabilityFromStubType(symbol: KaVariableSymbol): JavaNullability {
@@ -129,8 +129,8 @@ private fun KaSession.kaaTypeNullability(type: KaType): JavaNullability {
 }
 
 /**
- * Resolves a Kotlin expression to its Java declaration and queries the
- * configured backend. Non-Java expressions return [JavaNullability.UNKNOWN].
+ * Resolves a Kotlin expression to its Java declaration and reads the
+ * stub-derived KAA type. Non-Java expressions return [JavaNullability.UNKNOWN].
  */
 fun KaSession.nullabilityOf(context: XLintContext, expression: KtExpression): JavaNullability {
     return nullabilityOf(context, expression, HashSet())
@@ -152,9 +152,7 @@ private fun KaSession.nullabilityOf(
 
 /**
  * Follows Kotlin property/local-variable initialization (for example
- * `val method = Class.forName(name).getMethod(...)`). This lets a definite Java
- * fact propagate through a Kotlin declaration without treating arbitrary
- * platform-typed values as known.
+ * `val method = Class.forName(name).getMethod(...)`).
  */
 private fun KaSession.nullabilityOfInitializer(
     context: XLintContext,
@@ -173,23 +171,4 @@ private fun KaSession.nullabilityOfInitializer(
     if (!visited.add(property)) return JavaNullability.UNKNOWN
     val initializer = property.initializer ?: return JavaNullability.UNKNOWN
     return nullabilityOf(context, initializer, visited)
-}
-
-private fun PsiElement.nullabilityScope(): JavaNullabilityScope {
-    if (this is PsiCompiledElement || containingFile is PsiCompiledFile) {
-        return JavaNullabilityScope.JAR
-    }
-    val file = containingFile
-    if (file != null && file.virtualFile?.isInLocalFileSystem == false) {
-        return JavaNullabilityScope.JAR
-    }
-    return JavaNullabilityScope.SOURCE
-}
-
-private fun KaCallableSymbol.nullabilityScope(): JavaNullabilityScope {
-    return if (origin == KaSymbolOrigin.JAVA_LIBRARY) {
-        JavaNullabilityScope.JAR
-    } else {
-        JavaNullabilityScope.SOURCE
-    }
 }
