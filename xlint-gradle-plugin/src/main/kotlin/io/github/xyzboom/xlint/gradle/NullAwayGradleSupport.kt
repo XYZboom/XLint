@@ -7,6 +7,7 @@ import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.api.tasks.compile.JavaCompile
 import java.io.File
 
 /**
@@ -157,6 +158,7 @@ internal class NullAwayGradleSupport(
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
                 task.kotlinSkeletonJar.set(annotatorExtension.kotlinSkeletonJar)
+                task.generatedSourceFiles.from(project.provider { collectBuildSourceFiles() })
                 task.dependsOn(kotlinSkeleton)
                 task.onlyIf { annotatorExtension.enabled.get() }
                 task.outputs.upToDateWhen { false }
@@ -279,6 +281,15 @@ internal class NullAwayGradleSupport(
             }
         }
     }
+
+    /**
+     * Reads the Java source files from the build's own compile tasks, so
+     * generated source directories configured by AGP/Gradle are discovered
+     * without assuming a fixed build-directory layout. Test compile tasks are
+     * excluded to match main-source analysis.
+     */
+    private fun collectBuildSourceFiles(): List<File> =
+        collectMainJavaCompileSourceFiles(project)
 
     private fun collectKotlinSkeletonSourceDirs(): List<File> {
         val dirs = LinkedHashSet<File>()
@@ -429,4 +440,20 @@ internal class NullAwayGradleSupport(
         const val LIBRARY_MODELS_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
     }
+}
+
+/**
+ * Collects Java source files from non-test [JavaCompile] tasks. These tasks are
+ * configured by the build tool, so source directories added by Android/Kotlin
+ * plugins (generated BuildConfig, ViewBinding, kapt, etc.) are included without
+ * hard-coding paths such as `build/generated`.
+ */
+internal fun collectMainJavaCompileSourceFiles(project: Project): List<File> {
+    val compileTasks = project.tasks.withType(JavaCompile::class.java)
+    return compileTasks
+        .filter { !it.name.contains("test", ignoreCase = true) }
+        .flatMap { task -> task.source.files }
+        .filter { it.isFile && it.extension == "java" }
+        .distinctBy { it.absolutePath }
+        .sortedBy { it.absolutePath }
 }

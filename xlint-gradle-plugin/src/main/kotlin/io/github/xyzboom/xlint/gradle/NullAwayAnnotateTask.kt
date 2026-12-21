@@ -66,6 +66,15 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:Input
     abstract val cacheFingerprint: Property<String>
 
+    /**
+     * Java source files contributed by Gradle's JavaCompile tasks, including
+     * generated sources configured by the build (for example AGP generated
+     * BuildConfig/ViewBinding sources). Resolved from build tasks rather than
+     * hard-coded build-directory paths.
+     */
+    @get:Internal
+    abstract val generatedSourceFiles: ConfigurableFileCollection
+
     @get:InputFile
     @get:Optional
     abstract val kotlinSkeletonJar: RegularFileProperty
@@ -119,6 +128,7 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
                 .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
             kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
+            extraSourceFiles = generatedSourceFiles.files,
         )
     }
 
