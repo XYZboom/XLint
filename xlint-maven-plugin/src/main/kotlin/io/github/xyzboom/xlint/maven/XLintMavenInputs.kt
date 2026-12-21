@@ -4,6 +4,7 @@ import org.apache.maven.plugin.MojoExecutionException
 import org.apache.maven.project.MavenProject
 import java.io.File
 import java.nio.file.Files
+import java.util.Properties
 
 internal data class XLintMavenSources(
     val roots: List<File>,
@@ -79,17 +80,54 @@ internal object XLintMavenInputs {
         return entries.map { it.absolutePath }
     }
 
-    fun defaultJvmTarget(project: MavenProject, configured: String?): String {
+    fun defaultJvmTarget(
+        project: MavenProject,
+        session: org.apache.maven.execution.MavenSession?,
+        configured: String?,
+    ): String = defaultJvmTarget(
+        configured = configured,
+        projectProperties = project.properties,
+        userProperties = session?.userProperties,
+        systemProperties = session?.systemProperties,
+    )
+
+    internal fun defaultJvmTarget(
+        configured: String?,
+        projectProperties: Properties?,
+        userProperties: Properties?,
+        systemProperties: Properties?,
+    ): String {
         val raw = configured?.takeIf { it.isNotBlank() }
             ?: sequenceOf(
                 "maven.compiler.release",
                 "maven.compiler.target",
                 "jdk.version",
                 "java.version",
-            ).mapNotNull { project.properties?.getProperty(it)?.trim()?.takeIf { value -> value.isNotEmpty() } }
-                .firstOrNull()
+            ).firstNotNullOfOrNull { key ->
+                sequenceOf(userProperties, projectProperties, systemProperties)
+                    .mapNotNull { it?.getProperty(key)?.trim()?.takeIf { value -> value.isNotEmpty() } }
+                    .firstOrNull()
+            }
             ?: return "1.8"
         return if (raw == "8") "1.8" else raw
+    }
+
+    fun collectLibraryLookupClasspath(
+        project: MavenProject,
+        basedir: File,
+        configured: List<File>?,
+    ): List<File> {
+        val result = LinkedHashMap<String, File>()
+        resolveExistingFiles(basedir, configured, "XLint library-models lookup classpath")
+            .forEach { result[it.absolutePath] = it }
+        // Default lookup includes dependency JARs so DefaultLibraryModels can
+        // resolve Guava/Android/AndroidX owners without passing the tool JAR.
+        sequenceOf(project.compileClasspathElements, project.runtimeClasspathElements)
+            .forEach { elements ->
+                elements.orEmpty().map(::File).filter { it.isFile && it.name.endsWith(".jar") }
+                    .forEach { result.putIfAbsent(it.canonicalFile.absolutePath, it.canonicalFile) }
+            }
+        return result.values.sortedBy { it.absolutePath }
     }
 
     fun resolveIncludeFiles(basedir: File, rawFiles: List<String>?): List<String> {

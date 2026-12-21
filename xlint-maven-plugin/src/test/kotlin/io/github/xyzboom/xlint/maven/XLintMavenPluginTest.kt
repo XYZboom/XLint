@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Properties
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
@@ -90,6 +91,26 @@ class XLintMavenPluginTest {
                 "XLint stub JAR",
             )
         }
+    }
+
+
+    @Test
+    fun `jvm target prefers user properties over project properties`() {
+        val projectProps = Properties().apply { setProperty("maven.compiler.release", "17") }
+        val userProps = Properties().apply { setProperty("maven.compiler.release", "21") }
+        assertEquals(
+            "21",
+            XLintMavenInputs.defaultJvmTarget(
+                configured = null,
+                projectProperties = projectProps,
+                userProperties = userProps,
+                systemProperties = null,
+            ),
+        )
+        assertEquals(
+            "18",
+            XLintMavenInputs.defaultJvmTarget("18", projectProps, userProps, null),
+        )
     }
 
     private fun writeJar(file: File, mainClass: String? = null) {

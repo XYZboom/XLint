@@ -2,6 +2,7 @@ package io.github.xyzboom.xlint.maven
 
 import com.github.tnoalex.runner.XLintRunConfig
 import com.github.tnoalex.runner.XLintRunConfigIO
+import org.apache.maven.execution.MavenSession
 import org.apache.maven.plugin.AbstractMojo
 import org.apache.maven.plugin.MojoExecutionException
 import org.apache.maven.plugin.MojoFailureException
@@ -20,6 +21,7 @@ import java.nio.file.Files
  */
 class XLintCheckMojo : AbstractMojo() {
     @JvmField var project: MavenProject? = null
+    @JvmField var session: MavenSession? = null
     @JvmField var plugin: PluginDescriptor? = null
     @JvmField var runnerJar: File? = null
     @JvmField var javaHome: File? = null
@@ -80,10 +82,10 @@ class XLintCheckMojo : AbstractMojo() {
             val modelsStub = libraryModelsStubJar?.takeIf { it.path.isNotBlank() }
                 ?.let { resolveAgainst(basedir, it) }
                 ?: XLintLibraryModelsSupport.defaultOutput(File(mavenProject.build.directory))
-            val lookupClasspath = XLintMavenInputs.resolveExistingFiles(
+            val lookupClasspath = XLintMavenInputs.collectLibraryLookupClasspath(
+                mavenProject,
                 basedir,
                 libraryModelsLookupClasspath,
-                "XLint library-models lookup classpath",
             )
             val astubx = libraryModelsJSpecifyJdkAstubx?.let { file ->
                 val resolved = file.canonicalFile
@@ -116,7 +118,7 @@ class XLintCheckMojo : AbstractMojo() {
             jdkHome = (javaHome ?: File(System.getProperty("java.home"))).absolutePath,
             languageVersion = languageVersion?.takeIf { it.isNotBlank() } ?: "2.3",
             apiVersion = apiVersion?.takeIf { it.isNotBlank() } ?: "2.3",
-            jvmTarget = XLintMavenInputs.defaultJvmTarget(mavenProject, jvmTarget),
+            jvmTarget = XLintMavenInputs.defaultJvmTarget(mavenProject, session, jvmTarget),
             kotlinStdLibPath = kotlinStdLibPath?.let { resolveAgainst(basedir, it).absolutePath },
             resultOutPath = resultDir.absolutePath,
             resultOutPrefix = "xlint",

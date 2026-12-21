@@ -78,9 +78,9 @@ internal class XLintMavenRunner(
         val explicit = runnerJar
             ?: System.getProperty("xlint.runner.jar")?.takeIf { it.isNotBlank() }?.let(::File)
             ?: System.getenv("XLINT_RUNNER_JAR")?.takeIf { it.isNotBlank() }?.let(::File)
-        val resolved = explicit ?: plugin?.artifacts.orEmpty()
+        val pluginArtifact = plugin?.artifacts.orEmpty()
             .firstOrNull { it.artifactId == "xlint-runner" }
-            ?.file
+        val resolved = explicit ?: pluginArtifact?.file
             ?: throw MojoExecutionException(
                 "XLint runner is not configured. Add the io.github.xyzboom:xlint-runner plugin dependency, " +
                     "set <runnerJar>, -Dxlint.runner.jar=/path/to/xlint-runner.jar, or XLINT_RUNNER_JAR."

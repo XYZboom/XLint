@@ -45,10 +45,10 @@ class XLintLibraryModelsMojo : AbstractMojo() {
             output = output,
             workDir = basedir,
             log = log,
-            lookupClasspath = XLintMavenInputs.resolveExistingFiles(
+            lookupClasspath = XLintMavenInputs.collectLibraryLookupClasspath(
+                mavenProject,
                 basedir,
                 lookupClasspath,
-                "XLint library-models lookup classpath",
             ),
             jspecifyJdkAstubx = astubx,
             skipJSpecifyJdk = skipJSpecifyJdk == true,
