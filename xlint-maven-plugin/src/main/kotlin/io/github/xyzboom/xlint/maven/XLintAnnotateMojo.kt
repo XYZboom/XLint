@@ -52,6 +52,10 @@ class XLintAnnotateMojo : AbstractMojo() {
             ?: File(mavenProject.build.directory, "nullaway-annotator/work")
         val rootDir = rootProjectDir?.let { resolveAgainst(basedir, it) } ?: basedir
         val relativeProject = projectPathFromRoot.orEmpty().trim()
+        val outputDirectory = mavenProject.build.outputDirectory
+            ?.takeIf { it.isNotBlank() }
+            ?.let { File(it).let { path -> if (path.isAbsolute) path else File(basedir, path.path) } }
+            ?: throw MojoExecutionException("Maven project has no build outputDirectory")
         val annotatorOutputDirValue = annotatorOutputDir?.takeIf { it.isNotBlank() }
             ?: relativeToBase(
                 basedir,
@@ -93,7 +97,7 @@ class XLintAnnotateMojo : AbstractMojo() {
                 val copiedProject = if (relativeProject.isEmpty()) workRoot else File(workRoot, relativeProject)
                 val candidate = File(
                     copiedProject,
-                    relativeToBase(basedir, File(mavenProject.build.outputDirectory)),
+                    relativeToBase(basedir, outputDirectory),
                 )
                 if (!candidate.isDirectory) {
                     throw MojoFailureException(
@@ -141,7 +145,17 @@ class XLintAnnotateMojo : AbstractMojo() {
 
     private fun relativeToBase(basedir: File, target: File): String {
         val basePath = basedir.toPath().toAbsolutePath().normalize()
-        val targetPath = target.toPath().toAbsolutePath().normalize()
+        val targetPath = if (target.isAbsolute) {
+            target.toPath()
+        } else {
+            basedir.toPath().resolve(target.path)
+        }.toAbsolutePath().normalize()
+        if (!targetPath.startsWith(basePath)) {
+            throw MojoExecutionException(
+                "XLint path must be inside the Maven project basedir: " +
+                    "$targetPath (basedir: $basePath)"
+            )
+        }
         return basePath.relativize(targetPath).toString().replace(File.separatorChar, '/')
     }
 }

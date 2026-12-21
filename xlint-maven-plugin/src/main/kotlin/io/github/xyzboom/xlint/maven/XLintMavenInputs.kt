@@ -84,6 +84,7 @@ internal object XLintMavenInputs {
             entries += it.canonicalFile
         }
         val outputDirectory = project.build.outputDirectory?.takeIf { it.isNotBlank() }?.let(::File)
+            ?.let { if (it.isAbsolute) it else project.basedir?.let { base -> File(base, it.path) } ?: it }
         if (outputDirectory != null && outputDirectory.isDirectory) {
             entries += outputDirectory.canonicalFile
         }

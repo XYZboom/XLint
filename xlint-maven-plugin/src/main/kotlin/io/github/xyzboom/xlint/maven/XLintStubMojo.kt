@@ -29,7 +29,10 @@ class XLintStubMojo : AbstractMojo() {
         val dirs = if (!classesDirs.isNullOrEmpty()) {
             XLintMavenInputs.resolveExistingDirectories(basedir, classesDirs, "XLint annotated classes")
         } else {
-            val default = File(mavenProject.build.directory, "classes")
+            val default = mavenProject.build.outputDirectory
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it).let { path -> if (path.isAbsolute) path else File(basedir, path.path) } }
+                ?: throw MojoExecutionException("Maven project has no build outputDirectory")
             if (!default.isDirectory) {
                 throw MojoExecutionException("XLint annotated classes directory not found: ${default.absolutePath}")
             }
