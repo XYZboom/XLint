@@ -15,10 +15,9 @@ import javax.inject.Inject
  * snapshot JSON file consumed by the `nullaway` backend.
  *
  * NullAwayAnnotator requires the target project's JavaCompile tasks to be
- * configured with NullAway and AnnotatorScanner. Its config files must use the
- * fixed path `build/nullaway-annotator/annotator/nullaway.xml` and
- * `build/nullaway-annotator/annotator/scanner.xml` relative to the project that
- * applies this plugin.
+ * configured with NullAway and AnnotatorScanner. Its config files are written
+ * under the configured [outputDir] `annotator` subdirectory, resolved through
+ * the Gradle layout model for the copied project.
  */
 abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: ObjectFactory) {
     /** Enables Java source nullability analysis via `nullAwayAnnotate`/`nullAwayStub` (default: true). */

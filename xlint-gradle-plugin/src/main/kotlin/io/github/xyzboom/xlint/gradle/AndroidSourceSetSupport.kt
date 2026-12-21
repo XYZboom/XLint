@@ -25,15 +25,16 @@ internal object AndroidSourceSetSupport {
     fun analysisConfigurations(project: Project, variantName: String? = null): List<Configuration> {
         val variants = AndroidVariantCompileTasks.tasks(project)
         if (variants.isNotEmpty()) {
-            val configured = variantName?.trim().orEmpty()
-            val selected = if (configured.isNotEmpty()) {
-                variants.firstOrNull { it.variantName == configured }
-            } else {
-                val debuggable = variants.filter { it.debuggable }
-                (debuggable.ifEmpty { variants }).minByOrNull { it.variantName }
-            } ?: return emptyList()
-            return listOfNotNull(selected.compileConfiguration, selected.runtimeConfiguration)
-                .distinctBy { it.name }
+            val selected = selectedAndroidVariant(project, variantName) ?: return emptyList()
+            val modelConfigurations = listOfNotNull(
+                selected.compileConfiguration,
+                selected.runtimeConfiguration,
+            ).distinctBy { it.name }
+            if (modelConfigurations.isNotEmpty()) {
+                return modelConfigurations
+            }
+            // Some AGP versions expose variant metadata without configuration
+            // handles; fall through to the legacy configuration-based lookup.
         }
         // Legacy fallback for plugins that do not expose the AGP variant model.
         val candidates = try {
@@ -48,6 +49,20 @@ internal object AndroidSourceSetSupport {
         }
         val debug = candidates.filter { it.name.contains("debug", ignoreCase = true) }
         return (debug.ifEmpty { candidates }).distinctBy { it.name }
+    }
+
+    fun compileAnalysisConfigurations(
+        project: Project,
+        variantName: String? = null,
+    ): List<Configuration> {
+        if (AndroidVariantCompileTasks.tasks(project).isNotEmpty()) {
+            val compileConfiguration = selectedAndroidVariant(project, variantName)?.compileConfiguration
+            if (compileConfiguration != null) return listOf(compileConfiguration)
+            return emptyList()
+        }
+        val configurations = analysisConfigurations(project, variantName)
+        return configurations.filter { it.name.endsWith("CompileClasspath") }
+            .ifEmpty { configurations }
     }
 
     fun collectInputs(
@@ -211,11 +226,7 @@ internal object AndroidSourceSetSupport {
         }
         if (isAndroidProject(project)) {
             val configurations = analysisConfigurations(project)
-            val compileConfigurations = if (AndroidVariantCompileTasks.tasks(project).isNotEmpty()) {
-                configurations.take(1)
-            } else {
-                configurations.filter { it.name.endsWith("CompileClasspath") }
-            }
+            val compileConfigurations = compileAnalysisConfigurations(project)
             val entries = LinkedHashSet<File>()
             for (configuration in compileConfigurations.ifEmpty { configurations }) {
                 try {

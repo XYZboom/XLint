@@ -253,9 +253,10 @@ internal object NullAwaySourceCacheFingerprints {
 }
 
 /**
- * Fingerprints only the snapshot converter implementation and its protocol
- * model classes. XLint's analysis code (processors, backends, JavaSubjects,
- * etc.) is a consumer of these snapshots and must not invalidate them.
+ * Fingerprints the runner package implementation and bundled model resources
+ * on the tool classpath. XLint analysis code outside that package is a
+ * consumer of these snapshots and must not invalidate them; changes anywhere
+ * inside the runner package conservatively invalidate cached stubs.
  */
 internal object NullAwayStubConverterFingerprint {
     private const val CONVERTER_PACKAGE_PREFIX = "com/github/tnoalex/runner/"

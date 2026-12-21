@@ -179,7 +179,16 @@ internal fun selectJavaCompileTasks(
     return emptyList()
 }
 
-private fun selectAndroidVariant(
+internal fun selectedAndroidVariant(
+    project: Project,
+    variantName: String?,
+): AndroidVariantCompileTask? {
+    val variants = AndroidVariantCompileTasks.tasks(project)
+    if (variants.isEmpty()) return null
+    return selectAndroidVariant(project, variants, variantName?.trim().orEmpty())
+}
+
+internal fun selectAndroidVariant(
     project: Project,
     variants: List<AndroidVariantCompileTask>,
     variantName: String,

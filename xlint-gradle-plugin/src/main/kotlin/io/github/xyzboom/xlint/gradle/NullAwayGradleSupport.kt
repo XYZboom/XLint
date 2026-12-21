@@ -53,11 +53,14 @@ internal class NullAwayGradleSupport(
                 val sourceSet = candidate.extensions
                     .findByType(SourceSetContainer::class.java)
                     ?.findByName(extension.sourceSet.get())
-                val javaDestination = sourceSet?.java?.destinationDirectory?.orNull?.asFile
-                if (javaDestination != null) {
-                    candidateDirs.add(javaDestination)
-                } else {
-                    sourceSet?.output?.classesDirs?.files.orEmpty().forEach(candidateDirs::add)
+                if (sourceSet != null) {
+                    val destinations = LinkedHashSet<File>()
+                    destinations.addAll(sourceSet.output.classesDirs.files)
+                    sourceSet.java.destinationDirectory.orNull?.asFile?.let(destinations::add)
+                    destinations.filter { it.isDirectory }.forEach(candidateDirs::add)
+                    if (candidateDirs.isEmpty()) {
+                        sourceSet.output.classesDirs.files.forEach(candidateDirs::add)
+                    }
                 }
                 if (candidateDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(candidate)) {
                     candidateDirs.addAll(AndroidSourceSetSupport.collectJavaClassesDirs(candidate, extension))
@@ -298,10 +301,10 @@ internal class NullAwayGradleSupport(
 
     private fun annotatorOutputRelativePath(): String {
         val projectDir = project.projectDir.toPath().toAbsolutePath().normalize()
-        val outputDir = project.layout.buildDirectory.dir("nullaway-annotator/annotator")
+        val outputDir = annotatorExtension.outputDir.dir("annotator")
             .get().asFile.toPath().toAbsolutePath().normalize()
         val relative = projectDir.relativize(outputDir).toString().replace(File.separatorChar, '/')
-        return if (relative.startsWith("../")) "nullaway-annotator/annotator" else relative
+        return if (relative.startsWith("../")) outputDir.toString() else relative
     }
 
     private fun collectKotlinSkeletonSourceDirs(): List<File> {
@@ -388,7 +391,21 @@ internal class NullAwayGradleSupport(
 
     private fun upstreamProjectDependencies(): List<Project> {
         val result = LinkedHashSet<Project>()
-        for (configuration in project.configurations) {
+        val configurations = LinkedHashSet<Configuration>()
+        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+        val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
+        if (sourceSet != null) {
+            listOf(
+                sourceSet.compileClasspathConfigurationName,
+                sourceSet.runtimeClasspathConfigurationName,
+            ).mapNotNull { project.configurations.findByName(it) }
+                .forEach(configurations::add)
+        } else if (AndroidSourceSetSupport.isAndroidProject(project)) {
+            configurations.addAll(
+                AndroidSourceSetSupport.analysisConfigurations(project, extension.variant.orNull)
+            )
+        }
+        for (configuration in configurations) {
             if (!configuration.isCanBeResolved) continue
             try {
                 configuration.allDependencies

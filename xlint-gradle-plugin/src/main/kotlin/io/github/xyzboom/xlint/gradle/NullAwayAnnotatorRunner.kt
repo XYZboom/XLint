@@ -47,7 +47,8 @@ internal object NullAwayAnnotatorRunner {
         }
 
         // NullAwayAnnotator requires an empty output directory; paths.tsv belongs there too.
-        val annotatorOutDir = File(copiedProjectDir, annotatorOutputPath)
+        val annotatorOutDir = File(annotatorOutputPath)
+            .let { if (it.isAbsolute) it else File(copiedProjectDir, annotatorOutputPath) }
         annotatorOutDir.deleteRecursively()
         annotatorOutDir.mkdirs()
         val nullawayConfig = File(annotatorOutDir, "nullaway.xml")
