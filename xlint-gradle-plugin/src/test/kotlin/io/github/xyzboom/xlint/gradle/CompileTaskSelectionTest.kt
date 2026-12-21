@@ -41,8 +41,25 @@ class CompileTaskSelectionTest {
         )
     }
 
+
+    @Test
+    fun `resolves Android variant task name when AGP has no configureJavaCompileTask callback`() {
+        val projectDir = File(tempDir, "project").apply { mkdirs() }
+        val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        project.pluginManager.apply("java")
+        val compileJava = project.tasks.named("compileJava", JavaCompile::class.java).get()
+        project.extensions.add(
+            "androidComponents",
+            FakeAndroidComponents(listOf(FakeNameOnlyAndroidVariant("main", true, "compileJava"))),
+        )
+
+        AndroidVariantCompileTasks.register(project)
+
+        assertEquals(listOf(compileJava), selectJavaCompileTasks(project, "main", null))
+    }
+
     private class FakeAndroidComponents(
-        private val variants: List<FakeAndroidVariant>,
+        private val variants: List<Any>,
     ) {
         fun selector(): Any = Any()
 
@@ -60,8 +77,21 @@ class CompileTaskSelectionTest {
 
         fun getDebuggable(): Boolean = variantDebuggable
 
-        fun configureJavaCompileTask(action: (Any) -> Unit) {
-            action(compileTask)
+        fun configureJavaCompileTask(action: Action<Any>) {
+            action.execute(compileTask)
         }
     }
 }
+
+    private class FakeNameOnlyAndroidVariant(
+        private val variantName: String,
+        private val variantDebuggable: Boolean,
+        private val compileTaskName: String,
+    ) {
+        fun getName(): String = variantName
+
+        fun getDebuggable(): Boolean = variantDebuggable
+
+        fun computeTaskName(prefix: String, suffix: String): String =
+            if (prefix == "compile" && suffix == "JavaWithJavac") compileTaskName else "$prefix${variantName}${suffix}"
+    }
