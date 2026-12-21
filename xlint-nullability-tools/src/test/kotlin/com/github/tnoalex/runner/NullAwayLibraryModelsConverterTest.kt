@@ -63,6 +63,17 @@ class NullAwayLibraryModelsConverterTest {
             "nullable",
             find(
                 result.facts,
+                "java/lang/IllegalArgumentException",
+                "<init>",
+                "(Ljava/lang/String;)V",
+                "parameter",
+                0,
+            ),
+        )
+        assertEquals(
+            "nullable",
+            find(
+                result.facts,
                 "java/awt/Container",
                 "layoutMgr",
                 "Ljava/awt/LayoutManager;",

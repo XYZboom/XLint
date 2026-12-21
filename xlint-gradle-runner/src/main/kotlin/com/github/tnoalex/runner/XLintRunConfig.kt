@@ -31,6 +31,8 @@ data class XLintRunConfig(
     val overlayCacheDir: String? = null,
     val extendRulePath: String? = null,
     val nullability: XLintNullabilityConfig = XLintNullabilityConfig(),
+    /** Query the configured snapshots again in processors; stubs alone are authoritative by default. */
+    val useNullabilityQuery: Boolean = false,
 )
 
 data class XLintNullabilityConfig(
