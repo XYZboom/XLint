@@ -3,6 +3,7 @@ package io.github.xyzboom.xlint.gradle
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.compile.JavaCompile
@@ -12,6 +13,8 @@ internal data class AndroidVariantCompileTask(
     val variantName: String,
     val debuggable: Boolean,
     val task: JavaCompile,
+    val compileConfiguration: Configuration? = null,
+    val runtimeConfiguration: Configuration? = null,
 )
 
 /**
@@ -26,6 +29,8 @@ internal object AndroidVariantCompileTasks {
         "com.android.application",
         "com.android.library",
         "com.android.dynamic-feature",
+        "com.android.test",
+        "com.android.feature",
     )
 
     fun register(project: Project) {
@@ -96,9 +101,17 @@ internal object AndroidVariantCompileTasks {
             val configure = variant.javaClass.methods.firstOrNull {
                 it.name == "configureJavaCompileTask" && it.parameterCount == 1
             } ?: return
+            val compileConfiguration = invokeNoArg(variant, "getCompileConfiguration") as? Configuration
+            val runtimeConfiguration = invokeNoArg(variant, "getRuntimeConfiguration") as? Configuration
             val callback: (Any) -> Unit = { task ->
                 if (task is JavaCompile) {
-                    tasks[name] = AndroidVariantCompileTask(name, debuggable, task)
+                    tasks[name] = AndroidVariantCompileTask(
+                        variantName = name,
+                        debuggable = debuggable,
+                        task = task,
+                        compileConfiguration = compileConfiguration,
+                        runtimeConfiguration = runtimeConfiguration,
+                    )
                 }
             }
             configure.invoke(variant, callback)
@@ -111,6 +124,14 @@ internal object AndroidVariantCompileTasks {
         val map = project.extensions.extraProperties.properties[EXTRA_KEY] as? Map<*, *>
             ?: return emptyList()
         return map.values.filterIsInstance<AndroidVariantCompileTask>()
+    }
+
+    private fun invokeNoArg(target: Any, methodName: String): Any? = try {
+        target.javaClass.methods
+            .firstOrNull { it.name == methodName && it.parameterCount == 0 }
+            ?.invoke(target)
+    } catch (_: Throwable) {
+        null
     }
 }
 

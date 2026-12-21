@@ -84,6 +84,9 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:Optional
     abstract val kotlinSkeletonJar: RegularFileProperty
 
+    @get:Input
+    abstract val annotatorOutputPath: Property<String>
+
     @get:Inject
     abstract val execOperations: ExecOperations
 
@@ -145,11 +148,11 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
             languageLevel = languageLevel.get(),
             kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
             extraSourceFiles = generatedSources,
+            annotatorOutputPath = annotatorOutputPath.get(),
         )
     }
 
     companion object {
-        const val ANNOTATOR_OUTPUT_DIR = "build/nullaway-annotator/annotator"
         const val CLASS_RECORDS_FILE = "class_records.tsv"
         private val EXCLUDED_DIRECTORIES = setOf(
             ".gradle",

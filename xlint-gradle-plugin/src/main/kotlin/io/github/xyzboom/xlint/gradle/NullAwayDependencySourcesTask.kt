@@ -65,6 +65,15 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
     abstract val errorProneVersion: Property<String>
 
     @get:Input
+    abstract val errorPronePluginVersion: Property<String>
+
+    @get:Input
+    abstract val jsr305Version: Property<String>
+
+    @get:Input
+    abstract val harnessJvmArgs: Property<String>
+
+    @get:Input
     abstract val annotatorVersion: Property<String>
 
     @get:Input
@@ -185,7 +194,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         val annotatorWork = File(workRoot, "annotator")
         workRoot.deleteRecursively()
         staging.deleteRecursively()
-        Files.createDirectories(File(staging, "src/main/java").toPath())
+        Files.createDirectories(File(staging, HARNESS_SOURCE_DIR).toPath())
 
         val packages = LinkedHashSet<String>()
         if (containsKotlinSources(sourceJar)) {
@@ -194,8 +203,8 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                     "Kotlin or mixed Kotlin/Java dependencies"
             )
         }
-        unpackJavaSources(sourceJar, File(staging, "src/main/java"), packages)
-        if (packages.isEmpty() && File(staging, "src/main/java").walkTopDown().none { it.isFile && it.name.endsWith(".java") }) {
+        unpackJavaSources(sourceJar, File(staging, HARNESS_SOURCE_DIR), packages)
+        if (packages.isEmpty() && File(staging, HARNESS_SOURCE_DIR).walkTopDown().none { it.isFile && it.name.endsWith(".java") }) {
             throw GradleException("source JAR contains no Java source files")
         }
         val annotatedPackages = packages.sorted().joinToString(",").ifEmpty { "*" }
@@ -215,9 +224,10 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             suppressRemainingAnnotation = suppressRemainingAnnotation.get()
                 .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
+            annotatorOutputPath = HARNESS_ANNOTATOR_DIR,
         )
-        val classesDir = File(annotatorWork, "build/classes/java/main")
-        val classRecords = File(annotatorWork, NullAwayAnnotateTask.ANNOTATOR_OUTPUT_DIR)
+        val classesDir = File(annotatorWork, HARNESS_CLASSES_DIR)
+        val classRecords = File(annotatorWork, HARNESS_ANNOTATOR_DIR)
             .walkTopDown()
             .filter { it.isFile && it.name == NullAwayAnnotateTask.CLASS_RECORDS_FILE }
             .maxByOrNull { it.lastModified() }
@@ -262,14 +272,17 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         File(staging, "settings.gradle").writeText(
             "rootProject.name = 'xlint-nullaway-source-harness'\n"
         )
-        File(staging, "gradle.properties").writeText(
-            "org.gradle.jvmargs=-Xmx12g -XX:MaxMetaspaceSize=1536m\n"
-        )
+        val jvmArgs = harnessJvmArgs.get().trim()
+        if (jvmArgs.isNotEmpty()) {
+            File(staging, "gradle.properties").writeText(
+                "org.gradle.jvmargs=${jvmArgs}\n"
+            )
+        }
         File(staging, "build.gradle").writeText(
             """
             plugins {
                 id 'java'
-                id 'net.ltgt.errorprone' version '${ERROR_PRONE_PLUGIN_VERSION}'
+                id 'net.ltgt.errorprone' version '${errorPronePluginVersion.get()}'
             }
 
             repositories {
@@ -278,7 +291,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
 
             dependencies {
             $classpathLines
-                implementation 'com.google.code.findbugs:jsr305:${JSR305_VERSION}'
+                implementation 'com.google.code.findbugs:jsr305:${jsr305Version.get()}'
                 annotationProcessor 'edu.ucr.cs.riple.annotator:annotator-scanner:${annotatorVersion.get()}'
                 annotationProcessor 'com.uber.nullaway:nullaway:${nullAwayVersion.get()}'
                 errorprone 'com.google.errorprone:error_prone_core:${errorProneVersion.get()}'
@@ -287,16 +300,18 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             sourceSets {
                 main {
                     java {
+                        srcDirs = ['${HARNESS_SOURCE_DIR}']
                         exclude '**/module-info.java'
                     }
                 }
             }
 
-            def annotatorOut = layout.buildDirectory.dir("nullaway-annotator/annotator")
-            def nullawayConfig = annotatorOut.get().file("nullaway.xml").asFile
-            def scannerConfig = annotatorOut.get().file("scanner.xml").asFile
+            def annotatorOut = layout.projectDirectory.dir('${HARNESS_ANNOTATOR_DIR}')
+            def nullawayConfig = annotatorOut.file("nullaway.xml").asFile
+            def scannerConfig = annotatorOut.file("scanner.xml").asFile
 
             tasks.withType(JavaCompile).configureEach {
+                destinationDirectory.set(layout.projectDirectory.dir('${HARNESS_CLASSES_DIR}'))
                 options.errorprone {
                     disableAllChecks = true
                     check('NullAway', net.ltgt.gradle.errorprone.CheckSeverity.WARN)
@@ -377,8 +392,9 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             suppressRemainingAnnotation.get(),
             languageLevel.get(),
             gradleExecutable.get(),
-            ERROR_PRONE_PLUGIN_VERSION,
-            JSR305_VERSION,
+            errorPronePluginVersion.get(),
+            jsr305Version.get(),
+            harnessJvmArgs.get(),
             compileFiles.joinToString("\u0000") {
                 "${it.name}:${NullAwaySourceCache.sha256Hex(it)}"
             },
@@ -423,7 +439,10 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
         "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
     private companion object {
-        private const val ERROR_PRONE_PLUGIN_VERSION = "4.4.0"
-        private const val JSR305_VERSION = "3.0.2"
+        const val HARNESS_SOURCE_DIR = "sources"
+        const val HARNESS_CLASSES_DIR = "classes"
+        const val HARNESS_ANNOTATOR_DIR = "annotator-out"
     }
 }
+
+

@@ -50,15 +50,15 @@ internal class NullAwayGradleSupport(
             val dirs = LinkedHashSet<Any>()
             project.allprojects.forEach { candidate ->
                 val candidateDirs = LinkedHashSet<Any>()
-                val classesDirs = candidate.extensions
+                val sourceSet = candidate.extensions
                     .findByType(SourceSetContainer::class.java)
-                    ?.findByName("main")
-                    ?.output
-                    ?.classesDirs
-                    ?.files
-                    .orEmpty()
-                val javaDirs = classesDirs.filter { it.invariantSeparatorsPath.contains("/classes/java/") }
-                (javaDirs.ifEmpty { classesDirs }).forEach(candidateDirs::add)
+                    ?.findByName(extension.sourceSet.get())
+                val javaDestination = sourceSet?.java?.destinationDirectory?.orNull?.asFile
+                if (javaDestination != null) {
+                    candidateDirs.add(javaDestination)
+                } else {
+                    sourceSet?.output?.classesDirs?.files.orEmpty().forEach(candidateDirs::add)
+                }
                 if (candidateDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(candidate)) {
                     candidateDirs.addAll(AndroidSourceSetSupport.collectJavaClassesDirs(candidate, extension))
                 }
@@ -154,6 +154,7 @@ internal class NullAwayGradleSupport(
                 task.languageLevel.set(annotatorExtension.languageLevel)
                 task.rootProjectDir.set(project.rootProject.layout.projectDirectory)
                 task.workDir.set(annotatorExtension.outputDir.dir("work"))
+                task.annotatorOutputPath.set(project.provider { annotatorOutputRelativePath() })
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
@@ -186,6 +187,7 @@ internal class NullAwayGradleSupport(
                 task.rootProjectDir.set(project.rootProject.layout.projectDirectory)
                 task.projectPathFromRoot.set(relativePathFromRoot)
                 task.workDir.set(annotatorExtension.outputDir.dir("work"))
+                task.annotatorOutputPath.set(project.provider { annotatorOutputRelativePath() })
                 task.outputFile.set(annotatorExtension.stubFile)
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
@@ -215,8 +217,11 @@ internal class NullAwayGradleSupport(
                         files.joinToString(File.pathSeparator) { it.absolutePath }
                     }
                 })
-                task.nullAwayVersion.set("0.10.10")
-                task.errorProneVersion.set("2.27.0")
+                task.nullAwayVersion.set(annotatorExtension.nullAwayVersion)
+                task.errorProneVersion.set(annotatorExtension.errorProneVersion)
+                task.errorPronePluginVersion.set(annotatorExtension.errorPronePluginVersion)
+                task.jsr305Version.set(annotatorExtension.jsr305Version)
+                task.harnessJvmArgs.set(annotatorExtension.dependencyHarnessJvmArgs)
                 task.annotatorVersion.set(annotatorExtension.version)
                 task.nullableAnnotation.set(annotatorExtension.nullableAnnotation)
                 task.initializer.set(annotatorExtension.initializer)
@@ -289,6 +294,14 @@ internal class NullAwayGradleSupport(
                 task.configure { it.dependsOn(stubTask) }
             }
         }
+    }
+
+    private fun annotatorOutputRelativePath(): String {
+        val projectDir = project.projectDir.toPath().toAbsolutePath().normalize()
+        val outputDir = project.layout.buildDirectory.dir("nullaway-annotator/annotator")
+            .get().asFile.toPath().toAbsolutePath().normalize()
+        val relative = projectDir.relativize(outputDir).toString().replace(File.separatorChar, '/')
+        return if (relative.startsWith("../")) "nullaway-annotator/annotator" else relative
     }
 
     private fun collectKotlinSkeletonSourceDirs(): List<File> {
@@ -376,7 +389,7 @@ internal class NullAwayGradleSupport(
     private fun upstreamProjectDependencies(): List<Project> {
         val result = LinkedHashSet<Project>()
         for (configuration in project.configurations) {
-            if (configuration.name.contains("test", ignoreCase = true)) continue
+            if (!configuration.isCanBeResolved) continue
             try {
                 configuration.allDependencies
                     .filterIsInstance<ProjectDependency>()

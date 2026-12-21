@@ -43,53 +43,10 @@ import java.util.zip.ZipFile
  */
 object NullAwayLibraryModelsConverter {
     private const val JSPECIFY_JDK_RESOURCE = "jspecify-jdk.astubx"
+    private const val CURATED_MODELS_RESOURCE =
+        "com/github/tnoalex/runner/curated-library-models.tsv"
     private const val VERSION_1_FILE_MAGIC_NUMBER = 481874642
     private const val VERSION_2_FILE_MAGIC_NUMBER = 481874643
-
-    private val CURATED_FACTS = listOf(
-        Fact("java/nio/ByteBuffer", "allocate", "(I)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact("java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact("java/nio/ByteBuffer", "wrap", "([B)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact("java/nio/ByteBuffer", "wrap", "([BII)Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact("java/nio/ByteBuffer", "duplicate", "()Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact("java/nio/ByteBuffer", "slice", "()Ljava/nio/ByteBuffer;", "method", "return", null, "nonNull"),
-        Fact(
-            "android/content/ContextWrapper",
-            "getBaseContext",
-            "()Landroid/content/Context;",
-            "method",
-            "return",
-            null,
-            "nonNull",
-        ),
-        Fact(
-            "android/os/Environment",
-            "getExternalStoragePublicDirectory",
-            "(Ljava/lang/String;)Ljava/io/File;",
-            "method",
-            "return",
-            null,
-            "nonNull",
-        ),
-        Fact(
-            "android/graphics/BitmapFactory",
-            "decodeResource",
-            "(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;",
-            "method",
-            "return",
-            null,
-            "nullable",
-        ),
-        Fact(
-            "android/graphics/BitmapFactory",
-            "decodeResource",
-            "(Landroid/content/res/Resources;ILandroid/graphics/BitmapFactory\$Options;)Landroid/graphics/Bitmap;",
-            "method",
-            "return",
-            null,
-            "nullable",
-        ),
-    )
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -101,6 +58,7 @@ object NullAwayLibraryModelsConverter {
         var includeDefaultLibraryModels = true
         var includeCuratedModels = true
         var jdkAstubxFile: File? = null
+        var curatedModelsFile: File? = null
         var lookupClasspath: List<File> = emptyList()
         var index = 1
         while (index < args.size) {
@@ -128,6 +86,14 @@ object NullAwayLibraryModelsConverter {
                 "--skip-jspecify-jdk" -> includeJSpecifyJdk = false
                 "--skip-default-library-models" -> includeDefaultLibraryModels = false
                 "--skip-curated-models" -> includeCuratedModels = false
+                "--curated-models" -> {
+                    index++
+                    if (index >= args.size) {
+                        System.err.println("--curated-models requires a file path")
+                        kotlin.system.exitProcess(2)
+                    }
+                    curatedModelsFile = File(args[index])
+                }
                 else -> {
                     System.err.println("unknown argument: ${args[index]}")
                     usageAndExit()
@@ -141,6 +107,14 @@ object NullAwayLibraryModelsConverter {
         }
         if (jdkAstubxFile != null && !jdkAstubxFile.isFile) {
             System.err.println("--jspecify-jdk-astubx file does not exist: ${jdkAstubxFile.absolutePath}")
+            kotlin.system.exitProcess(2)
+        }
+        if (curatedModelsFile != null && !includeCuratedModels) {
+            System.err.println("--curated-models conflicts with --skip-curated-models")
+            kotlin.system.exitProcess(2)
+        }
+        if (curatedModelsFile != null && !curatedModelsFile.isFile) {
+            System.err.println("--curated-models file does not exist: ${curatedModelsFile.absolutePath}")
             kotlin.system.exitProcess(2)
         }
         val lookupLoader = if (lookupClasspath.isEmpty()) {
@@ -161,6 +135,7 @@ object NullAwayLibraryModelsConverter {
                 classLoader = lookupLoader ?: preferredClassLoader(),
                 androidJars = androidJars,
                 includeCuratedModels = includeCuratedModels,
+                curatedModels = curatedModelsFile?.inputStream(),
             )
             output.parentFile?.mkdirs()
             writeStubJar(result, output, lookupLoader ?: preferredClassLoader())
@@ -227,7 +202,7 @@ object NullAwayLibraryModelsConverter {
             "usage: NullAwayLibraryModelsConverter <output-stub.jar> " +
                 "[--jspecify-jdk-astubx <file>] [--lookup-classpath <path>] " +
                 "[--skip-jspecify-jdk] [--skip-default-library-models] " +
-                "[--skip-curated-models]"
+                "[--curated-models <file>] [--skip-curated-models]"
         )
         kotlin.system.exitProcess(2)
     }
@@ -248,6 +223,7 @@ object NullAwayLibraryModelsConverter {
         classLoader: ClassLoader = preferredClassLoader(),
         androidJars: List<File> = emptyList(),
         includeCuratedModels: Boolean = true,
+        curatedModels: InputStream? = null,
     ): CombinedConversionResult {
         val index = ClasspathIndex(classLoader)
         val jdkFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
@@ -271,7 +247,7 @@ object NullAwayLibraryModelsConverter {
         }
         val curatedFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
         if (includeCuratedModels) {
-            convertCuratedModels(curatedFacts)
+            convertCuratedModels(curatedFacts, curatedModels, classLoader)
         }
         val merged = FactCollector()
         jdkFacts.all().forEach(merged::record)
@@ -923,13 +899,40 @@ object NullAwayLibraryModelsConverter {
     }
 
     /**
-     * Small, exact-subject models for hot APIs that lack declaration
-     * annotations in Android stubs or JSpecify's JDK snapshot. Keep this list
-     * deliberately narrow; do not infer whole packages by name.
+     * Loads exact-subject models from the bundled/editable TSV resource (or
+     * the caller-provided file) instead of embedding facts in production code.
      */
-    private fun convertCuratedModels(facts: FactCollector) {
-        for (fact in CURATED_FACTS) {
-            facts.record(fact)
+    private fun convertCuratedModels(
+        facts: FactCollector,
+        curatedModels: InputStream?,
+        classLoader: ClassLoader,
+    ) {
+        val stream = curatedModels
+            ?: classLoader.getResourceAsStream(CURATED_MODELS_RESOURCE)
+            ?: object {}.javaClass.classLoader.getResourceAsStream(CURATED_MODELS_RESOURCE)
+            ?: error("bundled $CURATED_MODELS_RESOURCE not found on the converter classpath")
+        stream.bufferedReader().use { reader ->
+            reader.lineSequence().forEachIndexed { index, raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+                val parts = line.split('\t')
+                if (parts.size != 7) {
+                    error("invalid curated model line ${index + 1}: expected 7 tab-separated fields")
+                }
+                val parameterIndex = parts[5].takeIf { it != "-" }?.toIntOrNull()
+                    ?: if (parts[5] == "-") null else error("invalid parameter index on curated model line ${index + 1}")
+                facts.record(
+                    Fact(
+                        owner = parts[0],
+                        name = parts[1],
+                        descriptor = parts[2],
+                        subjectKind = parts[3],
+                        elementKind = parts[4],
+                        parameterIndex = parameterIndex,
+                        value = parts[6],
+                    )
+                )
+            }
         }
     }
 

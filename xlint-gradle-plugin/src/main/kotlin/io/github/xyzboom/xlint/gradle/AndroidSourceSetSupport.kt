@@ -22,7 +22,20 @@ internal object AndroidSourceSetSupport {
     fun isAndroidProject(project: Project): Boolean =
         project.extensions.findByName("android") != null
 
-    fun analysisConfigurations(project: Project): List<Configuration> {
+    fun analysisConfigurations(project: Project, variantName: String? = null): List<Configuration> {
+        val variants = AndroidVariantCompileTasks.tasks(project)
+        if (variants.isNotEmpty()) {
+            val configured = variantName?.trim().orEmpty()
+            val selected = if (configured.isNotEmpty()) {
+                variants.firstOrNull { it.variantName == configured }
+            } else {
+                val debuggable = variants.filter { it.debuggable }
+                (debuggable.ifEmpty { variants }).minByOrNull { it.variantName }
+            } ?: return emptyList()
+            return listOfNotNull(selected.compileConfiguration, selected.runtimeConfiguration)
+                .distinctBy { it.name }
+        }
+        // Legacy fallback for plugins that do not expose the AGP variant model.
         val candidates = try {
             project.configurations.filter { configuration ->
                 configuration.isCanBeResolved &&
@@ -33,8 +46,6 @@ internal object AndroidSourceSetSupport {
         } catch (_: Throwable) {
             emptyList()
         }
-        // Prefer the default debug variant when available; otherwise retain all
-        // resolvable non-test variant configurations.
         val debug = candidates.filter { it.name.contains("debug", ignoreCase = true) }
         return (debug.ifEmpty { candidates }).distinctBy { it.name }
     }
@@ -62,7 +73,7 @@ internal object AndroidSourceSetSupport {
             }
         }
 
-        val configurations = analysisConfigurations(project)
+        val configurations = analysisConfigurations(project, variantName)
         val classpath = LinkedHashSet<File>()
         val bootClasspath = invokeNoArg(androidExtension, "getBootClasspath")
         if (bootClasspath is Iterable<*>) {
@@ -200,8 +211,10 @@ internal object AndroidSourceSetSupport {
         }
         if (isAndroidProject(project)) {
             val configurations = analysisConfigurations(project)
-            val compileConfigurations = configurations.filter {
-                it.name.endsWith("CompileClasspath")
+            val compileConfigurations = if (AndroidVariantCompileTasks.tasks(project).isNotEmpty()) {
+                configurations.take(1)
+            } else {
+                configurations.filter { it.name.endsWith("CompileClasspath") }
             }
             val entries = LinkedHashSet<File>()
             for (configuration in compileConfigurations.ifEmpty { configurations }) {

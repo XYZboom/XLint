@@ -1,5 +1,6 @@
 package io.github.xyzboom.xlint.maven
 
+import com.github.tnoalex.runner.XLintToolDefaults
 import org.apache.maven.execution.MavenSession
 import org.apache.maven.plugin.AbstractMojo
 import org.apache.maven.plugin.MojoExecutionException
@@ -51,6 +52,11 @@ class XLintAnnotateMojo : AbstractMojo() {
             ?: File(mavenProject.build.directory, "nullaway-annotator/work")
         val rootDir = rootProjectDir?.let { resolveAgainst(basedir, it) } ?: basedir
         val relativeProject = projectPathFromRoot.orEmpty().trim()
+        val annotatorOutputDirValue = annotatorOutputDir?.takeIf { it.isNotBlank() }
+            ?: relativeToBase(
+                basedir,
+                File(mavenProject.build.directory, "nullaway-annotator/annotator"),
+            )
         val args = mutableListOf(
             "--annotator-jar", jar.absolutePath,
             "--build-command", command,
@@ -60,8 +66,7 @@ class XLintAnnotateMojo : AbstractMojo() {
             "--nullable-annotation", nullableAnnotation?.takeIf { it.isNotBlank() } ?: "javax.annotation.Nullable",
             "--initializer", initializer?.takeIf { it.isNotBlank() } ?: "com.uber.nullaway.annotations.Initializer",
             "--language-level", languageLevel?.takeIf { it.isNotBlank() } ?: "17",
-            "--annotator-output-dir", annotatorOutputDir?.takeIf { it.isNotBlank() }
-                ?: "target/nullaway-annotator/annotator",
+            "--annotator-output-dir", annotatorOutputDirValue,
         )
         if (suppressRemainingErrors == true) {
             args += "--suppress-remaining-annotation"
@@ -86,7 +91,10 @@ class XLintAnnotateMojo : AbstractMojo() {
                 XLintMavenInputs.resolveExistingDirectories(basedir, classesDirs, "XLint annotated classes")
             } else {
                 val copiedProject = if (relativeProject.isEmpty()) workRoot else File(workRoot, relativeProject)
-                val candidate = File(copiedProject, "target/classes")
+                val candidate = File(
+                    copiedProject,
+                    relativeToBase(basedir, File(mavenProject.build.outputDirectory)),
+                )
                 if (!candidate.isDirectory) {
                     throw MojoFailureException(
                         "No annotated classes directory found at ${candidate.absolutePath}; " +
@@ -107,10 +115,16 @@ class XLintAnnotateMojo : AbstractMojo() {
             }
             return resolved
         }
-        val version = annotatorVersion?.takeIf { it.isNotBlank() } ?: "1.3.19"
+        val version = annotatorVersion?.takeIf { it.isNotBlank() }
+            ?: XLintToolDefaults.DEFAULT_ANNOTATOR_CORE_VERSION
+        val localRepository = session?.localRepository?.basedir
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("maven.repo.local")?.takeIf { it.isNotBlank() }
         val repo = File(
-            System.getProperty("maven.repo.local")?.takeIf { it.isNotBlank() }
-                ?: File(System.getProperty("user.home"), ".m2/repository").path
+            localRepository
+                ?: throw MojoExecutionException(
+                    "Maven local repository is unavailable; set <annotatorJar> or <annotatorVersion> with a configured repository"
+                )
         )
         val candidate = File(
             repo,
@@ -123,5 +137,11 @@ class XLintAnnotateMojo : AbstractMojo() {
             )
         }
         return candidate
+    }
+
+    private fun relativeToBase(basedir: File, target: File): String {
+        val basePath = basedir.toPath().toAbsolutePath().normalize()
+        val targetPath = target.toPath().toAbsolutePath().normalize()
+        return basePath.relativize(targetPath).toString().replace(File.separatorChar, '/')
     }
 }

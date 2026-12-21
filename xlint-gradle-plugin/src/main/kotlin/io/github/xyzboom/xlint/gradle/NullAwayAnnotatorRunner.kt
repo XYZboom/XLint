@@ -34,6 +34,7 @@ internal object NullAwayAnnotatorRunner {
         languageLevel: String,
         kotlinSkeletonJar: File? = null,
         extraSourceFiles: Collection<File> = emptyList(),
+        annotatorOutputPath: String,
     ) {
         workRoot.deleteRecursively()
         workRoot.mkdirs()
@@ -46,7 +47,7 @@ internal object NullAwayAnnotatorRunner {
         }
 
         // NullAwayAnnotator requires an empty output directory; paths.tsv belongs there too.
-        val annotatorOutDir = File(copiedProjectDir, NullAwayAnnotateTask.ANNOTATOR_OUTPUT_DIR)
+        val annotatorOutDir = File(copiedProjectDir, annotatorOutputPath)
         annotatorOutDir.deleteRecursively()
         annotatorOutDir.mkdirs()
         val nullawayConfig = File(annotatorOutDir, "nullaway.xml")

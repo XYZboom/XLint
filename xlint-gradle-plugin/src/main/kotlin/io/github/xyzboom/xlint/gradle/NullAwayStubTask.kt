@@ -40,6 +40,9 @@ abstract class NullAwayStubTask : DefaultTask() {
     @get:Input
     abstract val projectPathFromRoot: Property<String>
 
+    @get:Input
+    abstract val annotatorOutputPath: Property<String>
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val workDir: DirectoryProperty
@@ -93,6 +96,7 @@ abstract class NullAwayStubTask : DefaultTask() {
             rootProjectDir = projectRoot,
             workRoot = workDir.get().asFile,
             relativeProjectPath = projectPathFromRoot.get(),
+            annotatorOutputPath = annotatorOutputPath.get(),
         )
         val args = mutableListOf(output.absolutePath)
         args += plan.classDirs.map { it.absolutePath }

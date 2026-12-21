@@ -258,13 +258,8 @@ internal object NullAwaySourceCacheFingerprints {
  * etc.) is a consumer of these snapshots and must not invalidate them.
  */
 internal object NullAwayStubConverterFingerprint {
-    private val CONVERTER_CLASS_PREFIXES = listOf(
-        "com/github/tnoalex/runner/NullAwayAnnotatorStubConverter",
-        "com/github/tnoalex/runner/NullAwayAnnotatorStubConverterKt",
-        "com/github/tnoalex/runner/NullabilityOverlayBuilder",
-        "com/github/tnoalex/runner/StubFact",
-        "com/github/tnoalex/runner/StubFactKt",
-    )
+    private const val CONVERTER_PACKAGE_PREFIX = "com/github/tnoalex/runner/"
+    private const val CURATED_MODELS_ENTRY = CONVERTER_PACKAGE_PREFIX + "curated-library-models.tsv"
 
     fun compute(toolClasspath: Collection<java.io.File>): String {
         val entries = TreeMap<String, ByteArray>()
@@ -304,11 +299,9 @@ internal object NullAwayStubConverterFingerprint {
     }
 
     private fun isConverterClass(entryName: String): Boolean {
+        if (entryName == CURATED_MODELS_ENTRY) return true
         if (!entryName.endsWith(".class")) return false
-        val className = entryName.removeSuffix(".class")
-        return CONVERTER_CLASS_PREFIXES.any { prefix ->
-            className == prefix || className.startsWith(prefix + "$")
-        }
+        return entryName.startsWith(CONVERTER_PACKAGE_PREFIX)
     }
 }
 

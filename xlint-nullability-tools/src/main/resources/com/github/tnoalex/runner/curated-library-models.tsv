@@ -1,0 +1,16 @@
+# Curated exact-subject nullability models bundled with XLint.
+# Source: manually reviewed JDK/Android APIs whose public documentation defines
+# a non-null return or a nullable failure return, but whose declaration
+# annotations are missing from the JSpecify JDK snapshot / Android SDK stubs.
+# Format (tab-separated):
+# owner	name	descriptor	subjectKind	elementKind	parameterIndex	value
+java/nio/ByteBuffer	allocate	(I)Ljava/nio/ByteBuffer;	method	return	-	nonNull
+java/nio/ByteBuffer	allocateDirect	(I)Ljava/nio/ByteBuffer;	method	return	-	nonNull
+java/nio/ByteBuffer	wrap	([B)Ljava/nio/ByteBuffer;	method	return	-	nonNull
+java/nio/ByteBuffer	wrap	([BII)Ljava/nio/ByteBuffer;	method	return	-	nonNull
+java/nio/ByteBuffer	duplicate	()Ljava/nio/ByteBuffer;	method	return	-	nonNull
+java/nio/ByteBuffer	slice	()Ljava/nio/ByteBuffer;	method	return	-	nonNull
+android/content/ContextWrapper	getBaseContext	()Landroid/content/Context;	method	return	-	nonNull
+android/os/Environment	getExternalStoragePublicDirectory	(Ljava/lang/String;)Ljava/io/File;	method	return	-	nonNull
+android/graphics/BitmapFactory	decodeResource	(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;	method	return	-	nullable
+android/graphics/BitmapFactory	decodeResource	(Landroid/content/res/Resources;ILandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;	method	return	-	nullable
