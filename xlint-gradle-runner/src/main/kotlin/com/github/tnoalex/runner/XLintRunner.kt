@@ -12,10 +12,6 @@ import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.utils.StdOutErrWrapper
 import com.google.gson.Gson
 import io.github.xyzboom.xlint.XLintApplication
-import io.github.xyzboom.xlint.analysis.JavaNullabilityScope
-import io.github.xyzboom.xlint.analysis.NullabilityBackendConfig
-import io.github.xyzboom.xlint.analysis.NullabilityBackendRegistry
-import io.github.xyzboom.xlint.analysis.NullabilityBackendSpec
 import io.github.xyzboom.xlint.analysis.NullabilityFact
 import io.github.xyzboom.xlint.analysis.SnapshotFileAdapter
 import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator
@@ -127,16 +123,7 @@ object XLintRunner {
             roots.drop(1),
             javaKotlinStubJar,
         )
-        val backendConfig = if (config.useNullabilityQuery) {
-            config.nullability.toBackendConfig()
-        } else {
-            NullabilityBackendConfig()
-        }
-        // NullAwayAnnotator is build-driven; expose its backend only in the Gradle runner.
-        val backend = NullabilityBackendRegistry.default()
-            .withProviders(NullAwayNullabilityBackendProvider)
-            .create(backendConfig, environment = compiler)
-        val application = XLintApplication(analyzerSpec, compiler, backend)
+        val application = XLintApplication(analyzerSpec, compiler)
         val context = application.run()
         if (config.resultFormats.isNotEmpty()) {
             for (format in config.resultFormats) {
@@ -147,20 +134,6 @@ object XLintRunner {
         if (config.consoleReport) {
             ConsoleReporter.report(context, consoleOut)
         }
-    }
-
-    private fun XLintNullabilityConfig.toBackendConfig(): NullabilityBackendConfig {
-        val defaultSpec = NullabilityBackendSpec(defaultBackend.id, defaultBackend.options)
-        val scoped = LinkedHashMap<JavaNullabilityScope, NullabilityBackendSpec>()
-        for ((scopeName, spec) in scopedBackends) {
-            val scope = JavaNullabilityScope.fromCliValue(scopeName)
-                ?: throw IllegalArgumentException(
-                    "Unknown nullability backend scope '$scopeName'. " +
-                        "Available scopes: ${JavaNullabilityScope.entries.joinToString { it.cliValue }}"
-                )
-            scoped[scope] = NullabilityBackendSpec(spec.id, spec.options)
-        }
-        return NullabilityBackendConfig(defaultSpec, scoped)
     }
 
     private fun hasSourceWithExtension(roots: List<Path>, extension: String): Boolean {
