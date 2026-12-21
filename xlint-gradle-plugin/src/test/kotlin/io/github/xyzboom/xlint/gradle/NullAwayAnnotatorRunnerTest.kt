@@ -46,6 +46,40 @@ class NullAwayAnnotatorRunnerTest {
     }
 
     @Test
+    fun `copies generated Java and Kotlin sources while skipping other build outputs`() {
+        val source = File(tempDir, "source").apply { mkdirs() }
+        File(source, "src/main/java/app/Main.java").apply {
+            parentFile.mkdirs()
+            writeText("package app; class Main {}")
+        }
+        File(source, "build/generated/source/buildConfig/debug/app/BuildConfig.java").apply {
+            parentFile.mkdirs()
+            writeText("package app; public final class BuildConfig {}")
+        }
+        File(source, "build/generated/source/kapt/debug/app/Generated.kt").apply {
+            parentFile.mkdirs()
+            writeText("package app\nclass Generated")
+        }
+        File(source, "build/intermediates/classes/app/Main.class").apply {
+            parentFile.mkdirs()
+            writeText("class")
+        }
+        File(source, "build/reports/xlint/result.json").apply {
+            parentFile.mkdirs()
+            writeText("{}")
+        }
+        val target = File(tempDir, "target").apply { mkdirs() }
+
+        NullAwayAnnotatorRunner.copyDirectory(source, target)
+
+        assertTrue(File(target, "src/main/java/app/Main.java").isFile)
+        assertTrue(File(target, "build/generated/source/buildConfig/debug/app/BuildConfig.java").isFile)
+        assertTrue(File(target, "build/generated/source/kapt/debug/app/Generated.kt").isFile)
+        assertTrue(!File(target, "build/intermediates/classes/app/Main.class").exists())
+        assertTrue(!File(target, "build/reports/xlint/result.json").exists())
+    }
+
+    @Test
     fun `prepares disposable gradle home with skeleton classpath injection`() {
         val workRoot = File(tempDir, "work").apply { mkdirs() }
         val skeletonJar = File(tempDir, "skeleton.jar").apply { writeText("skeleton") }
