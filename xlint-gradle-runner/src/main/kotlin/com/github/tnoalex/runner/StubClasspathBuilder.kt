@@ -37,6 +37,7 @@ object StubClasspathBuilder {
         val cacheHits: Int,
         val sdkStubJar: Path?,
         val stubOwners: Set<String> = emptySet(),
+        val shadowWarnings: List<String> = emptyList(),
     )
 
     private const val BUILDER_VERSION_KEY = "stub-merge-1"
@@ -51,8 +52,13 @@ object StubClasspathBuilder {
         stubJars: List<Path>,
         cacheDir: Path?,
     ): Result {
-        detectClasspathShadows(classpath)
         val index = readAnnotatedClasses(stubJars)
+        val conflicts = findClasspathConflicts(classpath)
+        val shadowWarnings = conflicts.map { it.message }
+        val skipOwnersByEntry = LinkedHashMap<Path, MutableSet<String>>()
+        for (conflict in conflicts) {
+            skipOwnersByEntry.getOrPut(conflict.laterEntry) { LinkedHashSet() }.add(conflict.owner)
+        }
         val cache = cacheDir?.let { StubMergeCache(it) }
         val presentOwners = HashSet<String>()
         val result = ArrayList<Path>(classpath.size)
@@ -65,12 +71,13 @@ object StubClasspathBuilder {
             }
             val ownersInEntry = ownersIn(entry, index.classes.keys)
             presentOwners += ownersInEntry
+            val skipOwners = skipOwnersByEntry[entry].orEmpty()
             val built: CachedResult? = if (cache != null) {
-                cache.getOrBuild(entry, index.sourceJars, BUILDER_VERSION) {
-                    buildEntryStub(entry, index.classes)
+                cache.getOrBuild(entry, index.sourceJars, BUILDER_VERSION, skipOwners) {
+                    buildEntryStub(entry, index.classes, skipOwners)
                 }
             } else {
-                buildEntryStub(entry, index.classes)?.let { CachedResult(it.path, false) }
+                buildEntryStub(entry, index.classes, skipOwners)?.let { CachedResult(it.path, false) }
             }
             if (built != null) {
                 result.add(built.path)
@@ -96,12 +103,23 @@ object StubClasspathBuilder {
         } else {
             null
         }
-        return Result(result, stubbed, index.classes.size, cacheHits, sdkStub, index.classes.keys)
+        return Result(result, stubbed, index.classes.size, cacheHits, sdkStub, index.classes.keys, shadowWarnings)
     }
 
-    fun detectClasspathShadows(classpath: List<Path>): List<String> {
+    private data class ClasspathConflict(
+        val owner: String,
+        val firstEntry: Path,
+        val laterEntry: Path,
+    ) {
+        val message: String
+            get() = "XLint shadow warning: duplicate class $owner in $firstEntry and $laterEntry; " +
+                "keeping the first classpath occurrence"
+    }
+
+    private fun findClasspathConflicts(classpath: List<Path>): List<ClasspathConflict> {
         val seen = HashMap<String, ByteArray>()
         val owners = LinkedHashMap<String, Path>()
+        val conflicts = ArrayList<ClasspathConflict>()
         for (entry in classpath) {
             if (!Files.exists(entry)) continue
             for (owner in classEntries(entry)) {
@@ -111,14 +129,11 @@ object StubClasspathBuilder {
                     seen[owner] = bytes
                     owners[owner] = entry
                 } else if (!previous.contentEquals(bytes)) {
-                    throw IllegalStateException(
-                        "Shadow conflict: class $owner is present in multiple classpath entries with " +
-                            "different bytecode (${owners[owner]} and $entry)"
-                    )
+                    conflicts.add(ClasspathConflict(owner, owners.getValue(owner), entry))
                 }
             }
         }
-        return owners.keys.sorted()
+        return conflicts
     }
 
     private fun classEntries(entry: Path): List<String> {
@@ -198,6 +213,7 @@ object StubClasspathBuilder {
             "stubJars" to stubJars.map { it.toAbsolutePath().normalize().toString() },
             "stubOwners" to result.stubOwners.sorted(),
             "sdkStubJar" to result.sdkStubJar?.toAbsolutePath()?.normalize()?.toString(),
+            "shadowWarnings" to result.shadowWarnings,
         )
         Files.createDirectories(manifestPath.toAbsolutePath().parent)
         val tmp = Files.createTempFile(manifestPath.toAbsolutePath().parent, "manifest-", ".json")
@@ -267,19 +283,27 @@ object StubClasspathBuilder {
         }
     }
 
-    private fun buildEntryStub(entry: Path, annotated: Map<String, ByteArray>): MergedStub? {
+    private fun buildEntryStub(
+        entry: Path,
+        annotated: Map<String, ByteArray>,
+        skipOwners: Set<String> = emptySet(),
+    ): MergedStub? {
         return when {
-            Files.isDirectory(entry) -> buildDirectoryStub(entry, annotated)
+            Files.isDirectory(entry) -> buildDirectoryStub(entry, annotated, skipOwners)
             entry.fileName.toString().endsWith(".aar", ignoreCase = true) ->
-                buildAarStub(entry, annotated)
+                buildAarStub(entry, annotated, skipOwners)
             entry.fileName.toString().endsWith(".jar", ignoreCase = true) ||
                 entry.fileName.toString().endsWith(".zip", ignoreCase = true) ->
-                buildJarStub(entry, annotated)
+                buildJarStub(entry, annotated, skipOwners)
             else -> null
         }
     }
 
-    private fun buildJarStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+    private fun buildJarStub(
+        source: Path,
+        annotated: Map<String, ByteArray>,
+        skipOwners: Set<String> = emptySet(),
+    ): MergedStub {
         val tmp = Files.createTempFile("xlint-stub-", ".jar")
         try {
             ZipFile(source.toFile()).use { zip ->
@@ -290,6 +314,9 @@ object StubClasspathBuilder {
                             out.closeEntry()
                             continue
                         }
+                        if (entry.name.endsWith(".class") &&
+                            entry.name.removeSuffix(".class") in skipOwners
+                        ) continue
                         val bytes = if (entry.name.endsWith(".class")) {
                             val owner = entry.name.removeSuffix(".class")
                             annotated[owner] ?: zip.getInputStream(entry).use { it.readAllBytes() }
@@ -311,12 +338,17 @@ object StubClasspathBuilder {
         }
     }
 
-    private fun buildDirectoryStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+    private fun buildDirectoryStub(
+        source: Path,
+        annotated: Map<String, ByteArray>,
+        skipOwners: Set<String> = emptySet(),
+    ): MergedStub {
         val tmp = Files.createTempDirectory("xlint-stub-dir-")
         try {
             Files.walk(source).use { stream ->
                 stream.filter { Files.isRegularFile(it) }.sorted().forEach { file ->
                     val rel = source.relativize(file).toString().replace('\\', '/')
+                    if (rel.endsWith(".class") && rel.removeSuffix(".class") in skipOwners) return@forEach
                     val target = tmp.resolve(rel)
                     target.parent?.let(Files::createDirectories)
                     val bytes = if (rel.endsWith(".class")) {
@@ -335,7 +367,11 @@ object StubClasspathBuilder {
         }
     }
 
-    private fun buildAarStub(source: Path, annotated: Map<String, ByteArray>): MergedStub {
+    private fun buildAarStub(
+        source: Path,
+        annotated: Map<String, ByteArray>,
+        skipOwners: Set<String> = emptySet(),
+    ): MergedStub {
         val tmp = Files.createTempFile("xlint-stub-", ".aar")
         try {
             ZipFile(source.toFile()).use { zip ->
@@ -352,7 +388,7 @@ object StubClasspathBuilder {
                                 zip.getInputStream(entry).use { input ->
                                     Files.copy(input, classesIn, StandardCopyOption.REPLACE_EXISTING)
                                 }
-                                val merged = buildJarStub(classesIn, annotated).path
+                                val merged = buildJarStub(classesIn, annotated, skipOwners).path
                                 Files.readAllBytes(merged).also { Files.deleteIfExists(merged) }
                             } finally {
                                 Files.deleteIfExists(classesIn)
@@ -450,8 +486,14 @@ object StubClasspathBuilder {
             Files.createDirectories(root)
         }
 
-        fun getOrBuild(source: Path, stubJars: List<Path>, version: String, build: () -> MergedStub?): CachedResult? {
-            val key = keyFor(source, stubJars, version)
+        fun getOrBuild(
+            source: Path,
+            stubJars: List<Path>,
+            version: String,
+            skipOwners: Set<String>,
+            build: () -> MergedStub?,
+        ): CachedResult? {
+            val key = keyFor(source, stubJars, version, skipOwners)
             val name = if (Files.isDirectory(source)) "classes" else source.fileName.toString()
             val target = root.resolve(key).resolve(name)
             if (Files.exists(target)) return CachedResult(target, cacheHit = true)
@@ -472,11 +514,17 @@ object StubClasspathBuilder {
             }
         }
 
-        private fun keyFor(source: Path, stubJars: List<Path>, version: String): String {
+        private fun keyFor(
+            source: Path,
+            stubJars: List<Path>,
+            version: String,
+            skipOwners: Set<String>,
+        ): String {
             val keyMaterial = buildString {
                 append(version).append('\n')
                 append(sha256Path(source)).append('\n')
                 for (jar in stubJars) append(sha256File(jar)).append('\n')
+                for (owner in skipOwners.sorted()) append("skip:").append(owner).append('\n')
             }
             return sha256Hex(keyMaterial)
         }

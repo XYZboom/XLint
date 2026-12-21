@@ -52,14 +52,13 @@ class StubClasspathBuilderTest {
 
 
     @Test
-    fun `conflicting duplicate classes across classpath entries fail shadow detector`() {
+    fun `duplicate classes across classpath entries keep first occurrence and record warning`() {
         val a = jar(tempDir.resolve("one.jar"), "dep/Lib", "one".toByteArray())
         val b = jar(tempDir.resolve("two.jar"), "dep/Lib", "two".toByteArray())
-        val error = runCatching {
-            StubClasspathBuilder.prepare(listOf(a, b), emptyList(), tempDir.resolve("cache"))
-        }.exceptionOrNull()
-        assertNotNull(error)
-        assertTrue(error!!.message.orEmpty().contains("Shadow conflict"))
+        val result = StubClasspathBuilder.prepare(listOf(a, b), emptyList(), tempDir.resolve("cache"))
+        assertEquals("one", classBytes(result.classpath[0], "dep/Lib").decodeToString())
+        assertTrue(ZipFile(result.classpath[1].toFile()).use { it.getEntry("dep/Lib.class") } == null)
+        assertTrue(result.shadowWarnings.single().contains("duplicate class dep/Lib"))
     }
 
     @Test
