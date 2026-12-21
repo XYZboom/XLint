@@ -63,6 +63,7 @@ object XLintRunner {
             StubClasspathBuilder.writeInputManifest(manifestPath, roots, rawClasspath, stubResult, stubJars)
             println("XLint KAA input manifest: $manifestPath")
         }
+        for (warning in stubResult.shadowWarnings) println(warning)
         println(
             "XLint stub classpath: ${stubResult.stubbedEntries}/${rawClasspath.size} entries stubbed, " +
                 "${stubResult.annotatedClasses} annotated classes, ${stubResult.cacheHits} cache hits" +
