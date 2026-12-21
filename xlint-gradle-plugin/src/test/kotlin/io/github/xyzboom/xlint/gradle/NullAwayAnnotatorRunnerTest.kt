@@ -46,17 +46,17 @@ class NullAwayAnnotatorRunnerTest {
     }
 
     @Test
-    fun `copies generated Java and Kotlin sources while skipping other build outputs`() {
+    fun `copies build-provided source files while skipping other build outputs`() {
         val source = File(tempDir, "source").apply { mkdirs() }
         File(source, "src/main/java/app/Main.java").apply {
             parentFile.mkdirs()
             writeText("package app; class Main {}")
         }
-        File(source, "build/generated/source/buildConfig/debug/app/BuildConfig.java").apply {
+        val buildConfig = File(source, "build/generated/source/buildConfig/debug/app/BuildConfig.java").apply {
             parentFile.mkdirs()
             writeText("package app; public final class BuildConfig {}")
         }
-        File(source, "build/generated/source/kapt/debug/app/Generated.kt").apply {
+        val generatedKotlin = File(source, "custom-generated/app/Generated.kt").apply {
             parentFile.mkdirs()
             writeText("package app\nclass Generated")
         }
@@ -70,13 +70,42 @@ class NullAwayAnnotatorRunnerTest {
         }
         val target = File(tempDir, "target").apply { mkdirs() }
 
-        NullAwayAnnotatorRunner.copyDirectory(source, target)
+        NullAwayAnnotatorRunner.copyDirectory(
+            source,
+            target,
+            extraSourceFiles = listOf(buildConfig, generatedKotlin),
+        )
 
         assertTrue(File(target, "src/main/java/app/Main.java").isFile)
         assertTrue(File(target, "build/generated/source/buildConfig/debug/app/BuildConfig.java").isFile)
-        assertTrue(File(target, "build/generated/source/kapt/debug/app/Generated.kt").isFile)
+        assertTrue(File(target, "custom-generated/app/Generated.kt").isFile)
         assertTrue(!File(target, "build/intermediates/classes/app/Main.class").exists())
         assertTrue(!File(target, "build/reports/xlint/result.json").exists())
+    }
+
+    @Test
+    fun `collects Java compile sources configured by the build tool`() {
+        val projectDir = File(tempDir, "project").apply { mkdirs() }
+        val generatedDir = File(projectDir, "custom-generated-src").apply { mkdirs() }
+        File(generatedDir, "generated/Generated.java").apply {
+            parentFile.mkdirs()
+            writeText("package generated; class Generated {}")
+        }
+        val project = org.gradle.testfixtures.ProjectBuilder.builder()
+            .withProjectDir(projectDir)
+            .build()
+        project.pluginManager.apply("java")
+        project.extensions.getByType(org.gradle.api.tasks.SourceSetContainer::class.java)
+            .getByName("main")
+            .java
+            .srcDir(generatedDir)
+
+        val files = collectMainJavaCompileSourceFiles(project)
+
+        assertTrue(
+            files.any { it.canonicalFile == File(generatedDir, "generated/Generated.java").canonicalFile },
+            "JavaCompile task source should expose build-tool provided generated sources; got $files",
+        )
     }
 
     @Test

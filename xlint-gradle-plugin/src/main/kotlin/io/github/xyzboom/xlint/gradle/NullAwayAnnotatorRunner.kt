@@ -33,10 +33,11 @@ internal object NullAwayAnnotatorRunner {
         suppressRemainingAnnotation: String?,
         languageLevel: String,
         kotlinSkeletonJar: File? = null,
+        extraSourceFiles: Collection<File> = emptyList(),
     ) {
         workRoot.deleteRecursively()
         workRoot.mkdirs()
-        copyDirectory(rootProjectDir, workRoot)
+        copyDirectory(rootProjectDir, workRoot, extraSourceFiles)
 
         val relativeProject = projectPathFromRoot.trim().trim('/', '\\')
         val copiedProjectDir = if (relativeProject.isEmpty()) workRoot else File(workRoot, relativeProject)
@@ -162,24 +163,24 @@ internal object NullAwayAnnotatorRunner {
         return tempHome
     }
 
-    fun copyDirectory(source: File, target: File) {
+    fun copyDirectory(
+        source: File,
+        target: File,
+        extraSourceFiles: Collection<File> = emptyList(),
+    ) {
+        copyDirectoryContents(source, target)
+        copyAdditionalSourceFiles(source, target, extraSourceFiles)
+    }
+
+    private fun copyDirectoryContents(source: File, target: File) {
         val children = source.listFiles()
             ?: throw GradleException("Unable to list directory for project copy: ${source.absolutePath}")
         for (child in children) {
-            if (child.name == "build") {
-                // Keep generated Java/Kotlin sources together with main sources
-                // so NullAwayAnnotator can copy and annotate them the same way.
-                val generated = File(child, "generated")
-                if (generated.isDirectory) {
-                    copyGeneratedSources(generated, File(target, "build/generated"))
-                }
-                continue
-            }
             if (child.name in EXCLUDED_DIRECTORIES) continue
             val destination = File(target, child.name)
             if (child.isDirectory) {
                 destination.mkdirs()
-                copyDirectory(child, destination)
+                copyDirectoryContents(child, destination)
             } else if (child.isFile) {
                 destination.parentFile?.mkdirs()
                 try {
@@ -199,27 +200,32 @@ internal object NullAwayAnnotatorRunner {
         }
     }
 
-    private fun copyGeneratedSources(source: File, target: File) {
-        val sourcePath = source.toPath()
-        source.walkTopDown()
-            .filter { it.isFile && it.extension in GENERATED_SOURCE_EXTENSIONS }
-            .forEach { file ->
-                val destination = File(target, sourcePath.relativize(file.toPath()).toString())
-                destination.parentFile?.mkdirs()
-                try {
-                    Files.copy(
-                        file.toPath(),
-                        destination.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.COPY_ATTRIBUTES,
-                    )
-                } catch (e: Exception) {
-                    throw GradleException(
-                        "Unable to copy generated source ${file.absolutePath} to ${destination.absolutePath}",
-                        e,
-                    )
-                }
+    private fun copyAdditionalSourceFiles(
+        sourceRoot: File,
+        targetRoot: File,
+        extraSourceFiles: Collection<File>,
+    ) {
+        val sourceRootPath = sourceRoot.toPath().toAbsolutePath().normalize()
+        for (file in extraSourceFiles) {
+            if (!file.isFile) continue
+            val absolute = file.toPath().toAbsolutePath().normalize()
+            if (!absolute.startsWith(sourceRootPath)) continue
+            val destination = targetRoot.toPath().resolve(sourceRootPath.relativize(absolute)).toFile()
+            destination.parentFile?.mkdirs()
+            try {
+                Files.copy(
+                    file.toPath(),
+                    destination.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.COPY_ATTRIBUTES,
+                )
+            } catch (e: Exception) {
+                throw GradleException(
+                    "Unable to copy additional source ${file.absolutePath} to ${destination.absolutePath}",
+                    e,
+                )
             }
+        }
     }
 
     private val EXCLUDED_DIRECTORIES = setOf(
@@ -227,7 +233,6 @@ internal object NullAwayAnnotatorRunner {
         ".git",
         ".kotlin",
         ".idea",
+        "build",
     )
-
-    private val GENERATED_SOURCE_EXTENSIONS = setOf("java", "kt")
 }
