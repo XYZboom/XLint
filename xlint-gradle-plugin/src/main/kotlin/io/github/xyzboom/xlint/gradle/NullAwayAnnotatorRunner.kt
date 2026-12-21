@@ -187,19 +187,22 @@ internal object NullAwayAnnotatorRunner {
         target: File,
         extraSourceFiles: Collection<File> = emptyList(),
     ) {
-        copyDirectoryContents(source, target)
+        val excludedTarget = target.toPath().toAbsolutePath().normalize()
+        copyDirectoryContents(source, target, excludedTarget)
         copyAdditionalSourceFiles(source, target, extraSourceFiles)
     }
 
-    private fun copyDirectoryContents(source: File, target: File) {
+    private fun copyDirectoryContents(source: File, target: File, excludedTarget: java.nio.file.Path) {
         val children = source.listFiles()
             ?: throw GradleException("Unable to list directory for project copy: ${source.absolutePath}")
         for (child in children) {
             if (child.name in EXCLUDED_DIRECTORIES) continue
+            val childPath = child.toPath().toAbsolutePath().normalize()
+            if (childPath.startsWith(excludedTarget)) continue
             val destination = File(target, child.name)
             if (child.isDirectory) {
                 destination.mkdirs()
-                copyDirectoryContents(child, destination)
+                copyDirectoryContents(child, destination, excludedTarget)
             } else if (child.isFile) {
                 destination.parentFile?.mkdirs()
                 try {

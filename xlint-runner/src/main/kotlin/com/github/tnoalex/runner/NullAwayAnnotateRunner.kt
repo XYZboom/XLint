@@ -201,14 +201,21 @@ object NullAwayAnnotateRunner {
     }
 
     private fun copyDirectory(source: File, target: File) {
+        val excludedTarget = target.toPath().toAbsolutePath().normalize()
+        copyDirectory(source, target, excludedTarget)
+    }
+
+    private fun copyDirectory(source: File, target: File, excludedTarget: java.nio.file.Path) {
         val children = source.listFiles()
             ?: error("Unable to list directory for project copy: ${source.absolutePath}")
         for (child in children) {
             if (child.name in EXCLUDED_DIRECTORIES) continue
+            val childPath = child.toPath().toAbsolutePath().normalize()
+            if (childPath.startsWith(excludedTarget)) continue
             val destination = File(target, child.name)
             if (child.isDirectory) {
                 destination.mkdirs()
-                copyDirectory(child, destination)
+                copyDirectory(child, destination, excludedTarget)
             } else if (child.isFile) {
                 destination.parentFile?.mkdirs()
                 Files.copy(
