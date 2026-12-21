@@ -17,7 +17,10 @@ import java.util.zip.ZipOutputStream
  * the only transport between converters and KAA.
  *
  * Owners that are annotated but absent from every classpath entry (for example
- * JDK bootstrap classes) are emitted as one extra SDK stub jar.
+ * JDK bootstrap classes) are emitted as one extra SDK stub jar. Annotated SDK
+ * owners (java.*, javax.*, jdk.*, sun.*) are always emitted into that jar too,
+ * even when a dependency entry such as Android's android.jar contains an
+ * unannotated copy, so KAA's SDK module resolves the annotated stub first.
  */
 object StubClasspathBuilder {
     const val BUILDER_VERSION = "stub-merge-1"
@@ -41,6 +44,8 @@ object StubClasspathBuilder {
     )
 
     private const val BUILDER_VERSION_KEY = "stub-merge-1"
+
+    private val SDK_OWNER_PREFIXES = listOf("java/", "javax/", "jdk/", "sun/", "com/sun/")
 
     private class AnnotatedIndex(
         val classes: Map<String, ByteArray>,
@@ -89,7 +94,7 @@ object StubClasspathBuilder {
         }
         val leftover = TreeMap<String, ByteArray>()
         for ((owner, bytes) in index.classes) {
-            if (owner !in presentOwners) leftover[owner] = bytes
+            if (owner !in presentOwners || isSdkOwner(owner)) leftover[owner] = bytes
         }
         val sdkStub: Path? = if (leftover.isNotEmpty()) {
             val key = sha256OfClasses(leftover)
@@ -105,6 +110,9 @@ object StubClasspathBuilder {
         }
         return Result(result, stubbed, index.classes.size, cacheHits, sdkStub, index.classes.keys, shadowWarnings)
     }
+
+    private fun isSdkOwner(owner: String): Boolean =
+        SDK_OWNER_PREFIXES.any { owner.startsWith(it) }
 
     private data class ClasspathConflict(
         val owner: String,

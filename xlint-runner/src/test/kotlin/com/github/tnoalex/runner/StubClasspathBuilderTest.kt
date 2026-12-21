@@ -31,6 +31,24 @@ class StubClasspathBuilderTest {
     }
 
     @Test
+    fun `annotated SDK owners present in classpath are also emitted into sdk stub jar`() {
+        val plain = jar(tempDir.resolve("android-like.jar"), "java/net/URI", "plain".toByteArray())
+        val annotated = jar(tempDir.resolve("jdk-stub.jar"), "java/net/URI", "annotated".toByteArray())
+        val result = StubClasspathBuilder.prepare(listOf(plain), listOf(annotated), tempDir.resolve("cache"))
+        assertNotNull(result.sdkStubJar)
+        assertEquals("annotated", classBytes(result.sdkStubJar!!, "java/net/URI").decodeToString())
+        assertEquals("annotated", classBytes(result.classpath.single(), "java/net/URI").decodeToString())
+    }
+
+    @Test
+    fun `non-SDK classpath owner is not duplicated into sdk stub jar`() {
+        val plain = jar(tempDir.resolve("dep.jar"), "dep/Lib", "plain".toByteArray())
+        val annotated = jar(tempDir.resolve("dep-stub.jar"), "dep/Lib", "annotated".toByteArray())
+        val result = StubClasspathBuilder.prepare(listOf(plain), listOf(annotated), tempDir.resolve("cache"))
+        assertEquals(null, result.sdkStubJar)
+    }
+
+    @Test
     fun `conflicting duplicate classes fail shadow detector`() {
         val a = jar(tempDir.resolve("a.jar"), "dep/Lib", "a".toByteArray())
         val b = jar(tempDir.resolve("b.jar"), "dep/Lib", "b".toByteArray())

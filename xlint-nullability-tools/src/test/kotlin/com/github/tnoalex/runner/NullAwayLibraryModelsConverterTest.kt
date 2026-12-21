@@ -360,6 +360,90 @@ class NullAwayLibraryModelsConverterTest {
     }
 
     @Test
+    fun `original nullable annotation wins over conflicting DefaultLibraryModels fact`() {
+        val unannotatedJar = contextCompatJar("contextcompat-unannotated.jar", returnNullable = false)
+        val annotatedJar = contextCompatJar("contextcompat-annotated.jar", returnNullable = true)
+
+        URLClassLoader(arrayOf(unannotatedJar.toURI().toURL()), javaClass.classLoader).use { loader ->
+            val baseline = NullAwayLibraryModelsConverter.convert(
+                includeJSpecifyJdk = false,
+                includeDefaultLibraryModels = true,
+                includeCuratedModels = false,
+                classLoader = loader,
+            )
+            assertEquals(
+                "nonNull",
+                find(
+                    baseline.facts,
+                    "androidx/core/content/ContextCompat",
+                    "getDrawable",
+                    "(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable;",
+                    "return",
+                ),
+            )
+        }
+
+        URLClassLoader(arrayOf(annotatedJar.toURI().toURL()), javaClass.classLoader).use { loader ->
+            val result = NullAwayLibraryModelsConverter.convert(
+                includeJSpecifyJdk = false,
+                includeDefaultLibraryModels = true,
+                includeCuratedModels = false,
+                classLoader = loader,
+            )
+            assertFalse(
+                result.facts.any {
+                    it.owner == "androidx/core/content/ContextCompat" &&
+                        it.name == "getDrawable" &&
+                        it.elementKind == "return"
+                },
+                "original @Nullable must not be overridden by a conflicting DefaultLibraryModels nonNull fact",
+            )
+        }
+    }
+
+    private fun contextCompatJar(name: String, returnNullable: Boolean): File {
+        val jar = File(tempDir.toFile(), name)
+        JarOutputStream(jar.outputStream()).use { out ->
+            writeStubClass(out, "android/content/Context")
+            writeStubClass(out, "android/graphics/drawable/Drawable")
+            val writer = ClassWriter(0)
+            writer.visit(
+                Opcodes.V1_8,
+                Opcodes.ACC_PUBLIC,
+                "androidx/core/content/ContextCompat",
+                null,
+                "java/lang/Object",
+                null,
+            )
+            val method = writer.visitMethod(
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+                "getDrawable",
+                "(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable;",
+                null,
+                null,
+            )
+            if (returnNullable) {
+                method.visitTypeAnnotation(
+                    TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
+                    null,
+                    NullabilityOverlayBuilder.JSPECIFY_NULLABLE,
+                    true,
+                ).visitEnd()
+            }
+            method.visitCode()
+            method.visitInsn(Opcodes.ACONST_NULL)
+            method.visitInsn(Opcodes.ARETURN)
+            method.visitMaxs(1, 2)
+            method.visitEnd()
+            writer.visitEnd()
+            out.putNextEntry(JarEntry("androidx/core/content/ContextCompat.class"))
+            out.write(writer.toByteArray())
+            out.closeEntry()
+        }
+        return jar
+    }
+
+    @Test
     fun `main uses lookup classpath for Android DefaultLibraryModels`() {
         val jar = File(tempDir.toFile(), "android-lookup.jar")
         JarOutputStream(jar.outputStream()).use { out ->
@@ -417,6 +501,15 @@ class NullAwayLibraryModelsConverterTest {
             }?.fourth
         }
 
+        assertEquals(
+            "nullable",
+            value(
+                "android/content/TestContext",
+                "typed",
+                "()Ljava/lang/String;",
+                "return",
+            ),
+        )
         assertEquals(
             "nullable",
             value(
@@ -549,6 +642,20 @@ class NullAwayLibraryModelsConverterTest {
         )
         count.visitAnnotation("Landroid/annotation/Nullable;", false).visitEnd()
         count.visitEnd()
+        val typed = writer.visitMethod(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+            "typed",
+            "()Ljava/lang/String;",
+            null,
+            null,
+        )
+        typed.visitTypeAnnotation(
+            TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
+            null,
+            "Landroid/annotation/Nullable;",
+            false,
+        ).visitEnd()
+        typed.visitEnd()
         writer.visitEnd()
         out.putNextEntry(JarEntry("android/content/TestContext.class"))
         out.write(writer.toByteArray())

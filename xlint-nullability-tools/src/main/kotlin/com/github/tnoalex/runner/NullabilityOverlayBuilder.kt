@@ -27,7 +27,7 @@ object NullabilityOverlayBuilder {
     const val JSPECIFY_NONNULL = "Lorg/jspecify/annotations/NonNull;"
 
     /** Bump when annotation injection semantics or bytecode layout change. */
-    const val BUILDER_VERSION = "2"
+    const val BUILDER_VERSION = "3"
 
     private const val AAR_CLASSES_JAR = "classes.jar"
 
@@ -357,6 +357,7 @@ object NullabilityOverlayBuilder {
     ): ByteArray {
         val reader = ClassReader(bytes)
         val writer = ClassWriter(reader, 0)
+        val existing by lazy(LazyThreadSafetyMode.NONE) { ClassFileNullability.read(bytes) }
         reader.accept(
             object : ClassVisitor(Opcodes.ASM9, writer) {
                 private var owner: String = ""
@@ -385,6 +386,7 @@ object NullabilityOverlayBuilder {
                     if (fact == null || Type.getType(descriptor).sort in PRIMITIVE_SORTS) {
                         return base
                     }
+                    if (!shouldInject(existing.field(name, descriptor), fact)) return base
                     return object : FieldVisitor(Opcodes.ASM9, base) {
                         override fun visitEnd() {
                             super.visitTypeAnnotation(
@@ -412,7 +414,11 @@ object NullabilityOverlayBuilder {
                         override fun visitEnd() {
                             val returnFact = methodFacts.returns["return"]
                             if (returnFact != null &&
-                                Type.getReturnType(descriptor).sort !in PRIMITIVE_SORTS
+                                Type.getReturnType(descriptor).sort !in PRIMITIVE_SORTS &&
+                                shouldInject(
+                                    existing.methodReturn(name, descriptor),
+                                    returnFact,
+                                )
                             ) {
                                 super.visitTypeAnnotation(
                                     TypeReference.newTypeReference(TypeReference.METHOD_RETURN).value,
@@ -426,6 +432,13 @@ object NullabilityOverlayBuilder {
                             for ((parameterIndex, fact) in methodFacts.parameters) {
                                 val argumentType = argumentTypes.getOrNull(parameterIndex) ?: continue
                                 if (argumentType.sort in PRIMITIVE_SORTS) continue
+                                if (!shouldInject(
+                                        existing.methodParameter(name, descriptor, parameterIndex),
+                                        fact,
+                                    )
+                                ) {
+                                    continue
+                                }
                                 super.visitTypeAnnotation(
                                     TypeReference.newFormalParameterReference(parameterIndex).value,
                                     null,
@@ -442,6 +455,17 @@ object NullabilityOverlayBuilder {
             ClassReader.SKIP_DEBUG,
         )
         return writer.toByteArray()
+    }
+
+    private fun shouldInject(existing: List<NullabilityAnnotation>, value: String): Boolean {
+        // Original explicit nullability annotations win: never add a conflicting
+        // JSpecify annotation when the original classfile already disagrees.
+        if (existing.any { it.value != value }) return false
+        // Do not duplicate an identical JSpecify annotation already present.
+        // Other equivalent annotations (e.g. android.annotation) still receive
+        // the JSpecify copy so KAA sees the same nullability.
+        val descriptor = annotationDescriptor(value)
+        return existing.none { it.descriptor == descriptor }
     }
 
     private fun normalizeValue(value: String): String? = when (value) {

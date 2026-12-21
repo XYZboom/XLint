@@ -175,6 +175,8 @@ class StandaloneCompilerEnvironmentContext(
                     buildKtSdkModule {
                         libraryName = "jdk"
                         platform = targetPlatform
+                        // Register the annotated stub first so KAA resolves duplicate
+                        // SDK classes (for example android.jar's java.* copies) from it.
                         compilerSpec.jdkStubJar?.let { addBinaryRoot(it.toAbsolutePath().normalize()) }
                         addBinaryRootsFromJdkHome(compilerSpec.jdkHome, isJre = false)
                     }
