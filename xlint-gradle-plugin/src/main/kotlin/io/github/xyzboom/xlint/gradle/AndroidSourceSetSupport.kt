@@ -51,7 +51,16 @@ internal object AndroidSourceSetSupport {
 
         val sourceDirs = LinkedHashSet<File>()
         collectDirSet(project, sourceSet, "getJava", sourceDirs)
+        val beforeKotlin = sourceDirs.toSet()
         collectDirSet(project, sourceSet, "getKotlin", sourceDirs)
+        if (sourceDirs == beforeKotlin) {
+            // Model-first fallback for AGP versions that do not expose a
+            // Kotlin directory set on the Android source set.
+            val conventionalKotlin = project.file("src/$sourceSetName/kotlin")
+            if (conventionalKotlin.isDirectory) {
+                sourceDirs.add(conventionalKotlin)
+            }
+        }
 
         val configurations = analysisConfigurations(project)
         val classpath = LinkedHashSet<File>()

@@ -304,9 +304,11 @@ internal class NullAwayGradleSupport(
                 kotlinExtension.srcDirs
                     .filter { it.exists() && it.isDirectory }
                     .forEach(dirs::add)
+            } else {
+                // Model-first fallback matching XLintGradlePlugin source discovery.
+                val conventional = project.file("src/${sourceSet.name}/kotlin")
+                if (conventional.isDirectory) dirs.add(conventional)
             }
-            val conventional = project.file("src/${sourceSet.name}/kotlin")
-            if (conventional.isDirectory) dirs.add(conventional)
         }
         if (dirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(project)) {
             val aarOutDir = project.layout.buildDirectory
@@ -397,10 +399,11 @@ internal class NullAwayGradleSupport(
      * from sibling modules that actually have Java sources.
      */
     private fun hasJavaSources(project: Project): Boolean {
+        val variantName = if (project == this.project) extension.variant.orNull else null
         val selected = selectJavaCompileTasks(
             project,
             extension.sourceSet.get(),
-            extension.variant.orNull,
+            variantName,
         )
         return selected.any { task ->
             task.source.files.any { it.isFile && it.extension == "java" }

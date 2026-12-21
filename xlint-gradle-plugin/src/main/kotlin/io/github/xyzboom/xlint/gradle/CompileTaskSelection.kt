@@ -1,6 +1,7 @@
 package io.github.xyzboom.xlint.gradle
 
 import org.gradle.api.Action
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.tasks.SourceSetContainer
@@ -21,7 +22,29 @@ internal data class AndroidVariantCompileTask(
 internal object AndroidVariantCompileTasks {
     private const val EXTRA_KEY = "io.github.xyzboom.xlint.androidVariantCompileTasks"
 
+    private val ANDROID_PLUGIN_IDS = listOf(
+        "com.android.application",
+        "com.android.library",
+        "com.android.dynamic-feature",
+    )
+
     fun register(project: Project) {
+        // XLint may be applied before AGP. Attach listeners to every project
+        // in an aggregate build so Android variants are captured whenever the
+        // Android plugin is eventually applied, regardless of plugin order.
+        project.allprojects { candidate ->
+            for (pluginId in ANDROID_PLUGIN_IDS) {
+                candidate.plugins.withId(pluginId) {
+                    registerForAndroid(candidate)
+                }
+            }
+            if (candidate.extensions.findByName("androidComponents") != null) {
+                registerForAndroid(candidate)
+            }
+        }
+    }
+
+    private fun registerForAndroid(project: Project) {
         val components = project.extensions.findByName("androidComponents") ?: return
         if (project.extensions.extraProperties.has(EXTRA_KEY)) return
         val tasks = LinkedHashMap<String, AndroidVariantCompileTask>()
@@ -73,11 +96,9 @@ internal object AndroidVariantCompileTasks {
             val configure = variant.javaClass.methods.firstOrNull {
                 it.name == "configureJavaCompileTask" && it.parameterCount == 1
             } ?: return
-            val callback = object : kotlin.jvm.functions.Function1<Any, Unit> {
-                override fun invoke(task: Any) {
-                    if (task is JavaCompile) {
-                        tasks[name] = AndroidVariantCompileTask(name, debuggable, task)
-                    }
+            val callback: (Any) -> Unit = { task ->
+                if (task is JavaCompile) {
+                    tasks[name] = AndroidVariantCompileTask(name, debuggable, task)
                 }
             }
             configure.invoke(variant, callback)
@@ -113,7 +134,7 @@ internal fun selectJavaCompileTasks(
 ): List<JavaCompile> {
     val androidVariants = AndroidVariantCompileTasks.tasks(project)
     if (androidVariants.isNotEmpty()) {
-        val selected = selectAndroidVariant(androidVariants, variantName?.trim().orEmpty())
+        val selected = selectAndroidVariant(project, androidVariants, variantName?.trim().orEmpty())
         return listOfNotNull(selected?.task)
     }
 
@@ -138,14 +159,28 @@ internal fun selectJavaCompileTasks(
 }
 
 private fun selectAndroidVariant(
+    project: Project,
     variants: List<AndroidVariantCompileTask>,
     variantName: String,
 ): AndroidVariantCompileTask? {
+    val available = variants.map { it.variantName }.sorted()
     if (variantName.isNotEmpty()) {
         return variants.firstOrNull { it.variantName == variantName }
+            ?: throw GradleException(
+                "Unknown XLint Android variant '$variantName' for ${project.path}. " +
+                    "Available variants: ${available.joinToString(", ")}"
+            )
     }
     val debuggable = variants.filter { it.debuggable }
-    return (debuggable.ifEmpty { variants }).minByOrNull { it.variantName }
+    val selected = (debuggable.ifEmpty { variants }).minByOrNull { it.variantName }
+    if (debuggable.size > 1) {
+        project.logger.info(
+            "XLint: multiple debuggable Android variants (${debuggable.map { it.variantName }.sorted()}) " +
+                "for ${project.path}; selected '${selected?.variantName}' deterministically by name. " +
+                "Set xlint.variant to choose explicitly."
+        )
+    }
+    return selected
 }
 
 private fun sourceSetHasSources(
