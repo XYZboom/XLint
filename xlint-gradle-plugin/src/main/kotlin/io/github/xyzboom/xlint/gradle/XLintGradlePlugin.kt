@@ -234,7 +234,12 @@ class XLintGradlePlugin : Plugin<Project> {
         val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
         if (sourceSets != null) {
             val sourceSet = sourceSets.findByName(sourceSetName)
-                ?: throw GradleException("Unknown XLint source set '$sourceSetName'")
+            if (sourceSet == null) {
+                if (AndroidSourceSetSupport.isAndroidProject(project)) {
+                    return emptyList()
+                }
+                throw GradleException("Unknown XLint source set '$sourceSetName'")
+            }
             if (collectSourceDirs(project, sourceSet).isNotEmpty() || project.subprojects.isEmpty()) {
                 return listOf(project to sourceSet)
             }
