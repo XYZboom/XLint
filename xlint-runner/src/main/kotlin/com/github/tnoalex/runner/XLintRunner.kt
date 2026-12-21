@@ -10,7 +10,6 @@ import com.github.tnoalex.specs.DebugSpec
 import com.github.tnoalex.specs.FormatterSpec
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.utils.StdOutErrWrapper
-import com.google.gson.Gson
 import io.github.xyzboom.xlint.XLintApplication
 import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator
 import java.io.File
@@ -32,7 +31,7 @@ object XLintRunner {
             val configPath = System.getenv("XLINT_RUN_CONFIG")
                 ?: args.firstOrNull()
                 ?: error("Missing XLint run config path (XLINT_RUN_CONFIG or first argument)")
-            val config = Gson().fromJson(File(configPath).readText(), XLintRunConfig::class.java)
+            val config = XLintRunConfigIO.read(Path.of(configPath))
             run(config)
             // KAA/IntelliJ background threads may keep the JVM alive after the run.
             exitProcess(0)

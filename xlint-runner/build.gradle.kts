@@ -1,6 +1,9 @@
 plugins {
     id("com.gradleup.shadow") version "8.3.3"
+    `maven-publish`
 }
+
+group = "io.github.xyzboom"
 
 val intellijRegistryProperties by configurations.creating {
     isTransitive = false
@@ -8,6 +11,7 @@ val intellijRegistryProperties by configurations.creating {
 
 dependencies {
     implementation(project(":xlint-core"))
+    implementation(project(":xlint-runner-api"))
     implementation(project(":xlint-formatter"))
     implementation("com.google.code.gson:gson:2.10.1")
     implementation(project(":xlint-nullability-tools"))
@@ -27,5 +31,18 @@ tasks.withType(com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::class
     isZip64 = true
     from({ intellijRegistryProperties.files.map(::zipTree) }) {
         include("misc/registry.properties")
+    }
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            groupId = project.group.toString()
+            artifactId = "xlint-runner"
+            version = project.version.toString()
+            artifact(tasks.named("shadowJar")) {
+                classifier = ""
+            }
+        }
     }
 }
