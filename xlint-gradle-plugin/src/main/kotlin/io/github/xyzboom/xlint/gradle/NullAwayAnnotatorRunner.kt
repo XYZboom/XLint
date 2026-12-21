@@ -166,6 +166,15 @@ internal object NullAwayAnnotatorRunner {
         val children = source.listFiles()
             ?: throw GradleException("Unable to list directory for project copy: ${source.absolutePath}")
         for (child in children) {
+            if (child.name == "build") {
+                // Keep generated Java/Kotlin sources together with main sources
+                // so NullAwayAnnotator can copy and annotate them the same way.
+                val generated = File(child, "generated")
+                if (generated.isDirectory) {
+                    copyGeneratedSources(generated, File(target, "build/generated"))
+                }
+                continue
+            }
             if (child.name in EXCLUDED_DIRECTORIES) continue
             val destination = File(target, child.name)
             if (child.isDirectory) {
@@ -190,11 +199,35 @@ internal object NullAwayAnnotatorRunner {
         }
     }
 
+    private fun copyGeneratedSources(source: File, target: File) {
+        val sourcePath = source.toPath()
+        source.walkTopDown()
+            .filter { it.isFile && it.extension in GENERATED_SOURCE_EXTENSIONS }
+            .forEach { file ->
+                val destination = File(target, sourcePath.relativize(file.toPath()).toString())
+                destination.parentFile?.mkdirs()
+                try {
+                    Files.copy(
+                        file.toPath(),
+                        destination.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.COPY_ATTRIBUTES,
+                    )
+                } catch (e: Exception) {
+                    throw GradleException(
+                        "Unable to copy generated source ${file.absolutePath} to ${destination.absolutePath}",
+                        e,
+                    )
+                }
+            }
+    }
+
     private val EXCLUDED_DIRECTORIES = setOf(
         ".gradle",
         ".git",
         ".kotlin",
         ".idea",
-        "build",
     )
+
+    private val GENERATED_SOURCE_EXTENSIONS = setOf("java", "kt")
 }
