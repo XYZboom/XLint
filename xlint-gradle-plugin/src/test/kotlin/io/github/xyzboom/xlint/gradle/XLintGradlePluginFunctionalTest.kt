@@ -47,27 +47,6 @@ class XLintGradlePluginFunctionalTest {
             </project>
             """.trimIndent()
         )
-        File(projectDir, "fixture-snapshot.json").writeText(
-            """
-            {
-              "protocolVersion": "0.1",
-              "facts": [
-                {
-                  "subject": {
-                    "language": "java",
-                    "kind": "method",
-                    "owner": "sample/JavaLib",
-                    "name": "getName",
-                    "descriptor": "()Ljava/lang/String;"
-                  },
-                  "element": {"kind": "return"},
-                  "property": "nullability",
-                  "value": "nullable"
-                }
-              ]
-            }
-            """.trimIndent()
-        )
         File(projectDir, "build.gradle.kts").writeText(
             """
             plugins {
@@ -79,33 +58,7 @@ class XLintGradlePluginFunctionalTest {
                 maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
             }
 
-            val analyzerOutput = layout.buildDirectory.dir("analyzer-output")
-            val analyzerInput = layout.projectDirectory.file("fixture-snapshot.json")
-            tasks.register("externalAnalyzer") {
-                inputs.file(analyzerInput)
-                outputs.file(analyzerOutput.map { it.file("snapshot.json") })
-                doLast {
-                    val file = analyzerOutput.get().file("snapshot.json").asFile
-                    file.parentFile.mkdirs()
-                    file.writeText(analyzerInput.asFile.readText())
-                }
-            }
-
             xlint {
-                externalAnalyzers {
-                    register("external") {
-                        taskName.set("externalAnalyzer")
-                        outputFiles.from(analyzerOutput.map { it.file("snapshot.json") })
-                        scope.set("source")
-                        backendId.set("nullaway")
-                        backendOptions.put("file", "{output}")
-                    }
-                }
-                nullabilityBackends.put("jar", "jar-infer")
-                nullabilityBackendOptions.put(
-                    "jar:cacheDir",
-                    layout.buildDirectory.dir("xlint-jar-infer-cache").get().asFile.absolutePath
-                )
                 confidenceLevel.set("EXTREMELY_LOW")
                 report {
                     json.set(true)
@@ -156,33 +109,25 @@ class XLintGradlePluginFunctionalTest {
             reportDir.walkTopDown().any { it.isFile && it.name == "report.html" },
             "XLint should write an HTML report when enabled",
         )
-        assertTrue(
-            File(projectDir, "build/analyzer-output/snapshot.json").isFile,
-            "external analyzer task should run before xlintCheck",
-        )
         assertEquals(
             TaskOutcome.SUCCESS,
             result.task(":nullAwayLibraryModels")?.outcome,
         )
         assertTrue(
-            File(projectDir, "build/nullaway-annotator/library-models.json").isFile,
-            "automatic JDK/library model snapshot should be generated",
+            File(projectDir, "build/nullaway-annotator/library-models-stub.jar").isFile,
+            "automatic JDK/library model stub jar should be generated",
         )
         assertTrue(
-            !result.output.contains("Unknown nullability backend"),
-            "nullaway backend should be available in the Gradle runner",
+            result.output.contains("XLint stub classpath:"),
+            "runner should report stub classpath construction; output:\n${result.output}",
         )
         assertTrue(
             result.output.contains("Missing Nullability Annotation On Java"),
             "xlintCheck should print issue diagnostics to the Gradle output",
         )
         assertTrue(
-            result.output.contains("Non-Null Assertion On Nullable Type"),
-            "snapshot nullable fact should route the rule to the nullable assertion diagnostic",
-        )
-        assertTrue(
-            !result.output.contains("Non-Null Assertion On Platform Type"),
-            "snapshot fact should prevent the platform assertion diagnostic",
+            result.output.contains("Non-Null Assertion On Platform Type"),
+            "unannotated platform type should keep the platform assertion diagnostic; output:\n${result.output}",
         )
     }
 
@@ -554,232 +499,6 @@ class XLintGradlePluginFunctionalTest {
     }
 
     @Test
-    fun nullabilityFactsOverlayReachesKotlinAnalysis() {
-        File(projectDir, "settings.gradle.kts").writeText(
-            """
-            rootProject.name = "xlint-overlay-sample"
-            """.trimIndent()
-        )
-        val repoDir = publishRunnerRepo(projectDir)
-        val libSrc = File(projectDir, "libsrc/lib/Lib.java")
-        libSrc.parentFile.mkdirs()
-        libSrc.writeText(
-            """
-            package lib;
-
-            public class Lib {
-                public String nonNull() { return "ok"; }
-                public String nullable() { return null; }
-                public void consume(String value) { }
-            }
-            """.trimIndent()
-        )
-        val libClasses = File(projectDir, "lib-classes")
-        libClasses.mkdirs()
-        val javac = javax.tools.ToolProvider.getSystemJavaCompiler()
-            ?: error("JDK compiler is required")
-        assertEquals(
-            0,
-            javac.run(null, null, null, "-d", libClasses.absolutePath, libSrc.absolutePath),
-        )
-        val libsDir = File(projectDir, "libs").apply { mkdirs() }
-        val libJar = File(libsDir, "lib.jar")
-        java.util.jar.JarOutputStream(libJar.outputStream()).use { out ->
-            libClasses.walkTopDown().filter { it.isFile }.forEach { file ->
-                out.putNextEntry(
-                    java.util.jar.JarEntry(
-                        libClasses.toPath().relativize(file.toPath()).toString().replace('\\', '/')
-                    )
-                )
-                file.inputStream().use { it.copyTo(out) }
-                out.closeEntry()
-            }
-        }
-        val snapshot = File(projectDir, "library-snapshot.json")
-        snapshot.writeText(
-            """
-            {
-              "protocolVersion": "0.1",
-              "facts": [
-                {
-                  "subject": {
-                    "language": "java", "kind": "method", "owner": "lib/Lib",
-                    "name": "nonNull", "descriptor": "()Ljava/lang/String;"
-                  },
-                  "element": {"kind": "return"},
-                  "property": "nullability", "value": "nonnull"
-                },
-                {
-                  "subject": {
-                    "language": "java", "kind": "method", "owner": "lib/Lib",
-                    "name": "nullable", "descriptor": "()Ljava/lang/String;"
-                  },
-                  "element": {"kind": "return"},
-                  "property": "nullability", "value": "nullable"
-                },
-                {
-                  "subject": {
-                    "language": "java", "kind": "method", "owner": "lib/Lib",
-                    "name": "consume", "descriptor": "(Ljava/lang/String;)V"
-                  },
-                  "element": {"kind": "parameter", "index": 0},
-                  "property": "nullability", "value": "nonnull"
-                }
-              ]
-            }
-            """.trimIndent()
-        )
-        val overlayCache = File(projectDir, "overlay-cache")
-        File(projectDir, "build.gradle.kts").writeText(
-            """
-            plugins {
-                id("java")
-                id("io.github.xyzboom.xlint")
-            }
-
-            repositories {
-                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
-            }
-
-            dependencies {
-                implementation(files("libs/lib.jar"))
-            }
-
-            xlint {
-                confidenceLevel.set("EXTREMELY_LOW")
-                nullabilityBackend.set("nullaway")
-                nullabilityBackendOptions.put("libraryFiles", file("library-snapshot.json").absolutePath)
-                nullAwayAnnotator.enabled.set(false)
-            }
-            """.trimIndent()
-        )
-        File(projectDir, "src/main/kotlin/Usage.kt").apply {
-            parentFile.mkdirs()
-            writeText(
-                """
-                import lib.Lib
-
-                fun useNullable(lib: Lib): String = lib.nullable()!!
-                """.trimIndent()
-            )
-        }
-
-        val result = GradleRunner.create()
-            .withProjectDir(projectDir)
-            .withPluginClasspath()
-            .withEnvironment(
-                System.getenv() + mapOf("XLINT_OVERLAY_CACHE_DIR" to overlayCache.absolutePath)
-            )
-            .withArguments("xlintCheck", "--stacktrace")
-            .build()
-
-        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
-        assertTrue(
-            result.output.contains("Non-Null Assertion On Nullable Type"),
-            "KAA should see injected nullable facts; output:\n${result.output}",
-        )
-        assertTrue(
-            !result.output.contains("Non-Null Assertion On Platform Type"),
-            "overlay should remove platform type for nullable library method; output:\n${result.output}",
-        )
-        assertTrue(
-            overlayCache.isDirectory && overlayCache.walkTopDown().any { it.isFile },
-            "overlay cache should contain the generated annotated library jar",
-        )
-    }
-
-    @Test
-    fun sameModuleJavaFactsReachKotlinThroughAnnotatedBytecode() {
-        File(projectDir, "settings.gradle.kts").writeText(
-            """
-            rootProject.name = "xlint-same-module-overlay-sample"
-            """.trimIndent()
-        )
-        val repoDir = publishRunnerRepo(projectDir)
-        val snapshot = File(projectDir, "same-module-snapshot.json")
-        snapshot.writeText(
-            """
-            {
-              "protocolVersion": "0.1",
-              "facts": [
-                {
-                  "subject": {
-                    "language": "java", "kind": "method", "owner": "sample/JavaLib",
-                    "name": "getName", "descriptor": "()Ljava/lang/String;"
-                  },
-                  "element": {"kind": "return"},
-                  "property": "nullability", "value": "nullable"
-                }
-              ]
-            }
-            """.trimIndent()
-        )
-        File(projectDir, "build.gradle.kts").writeText(
-            """
-            plugins {
-                id("java")
-                id("io.github.xyzboom.xlint")
-            }
-
-            repositories {
-                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
-            }
-
-            xlint {
-                dependsOnCompile.set(true)
-                confidenceLevel.set("EXTREMELY_LOW")
-                nullabilityBackend.set("nullaway")
-                nullabilityBackendOptions.put("file", file("same-module-snapshot.json").absolutePath)
-                nullAwayAnnotator.enabled.set(false)
-            }
-            """.trimIndent()
-        )
-        File(projectDir, "src/main/java/sample/JavaLib.java").apply {
-            parentFile.mkdirs()
-            writeText(
-                """
-                package sample;
-
-                public class JavaLib {
-                    public String getName() { return "fixture"; }
-                }
-                """.trimIndent()
-            )
-        }
-        File(projectDir, "src/main/kotlin/Usage.kt").apply {
-            parentFile.mkdirs()
-            writeText(
-                """
-                import sample.JavaLib
-
-                fun read(lib: JavaLib): String = lib.name!!
-                """.trimIndent()
-            )
-        }
-
-        val result = GradleRunner.create()
-            .withProjectDir(projectDir)
-            .withPluginClasspath()
-            .withEnvironment(
-                System.getenv() + mapOf(
-                    "XLINT_OVERLAY_CACHE_DIR" to File(projectDir, "overlay-cache").absolutePath
-                )
-            )
-            .withArguments("xlintCheck", "--stacktrace")
-            .build()
-
-        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
-        assertTrue(
-            result.output.contains("Non-Null Assertion On Nullable Type"),
-            "same-module Java bytecode facts should reach KAA; output:\n${result.output}",
-        )
-        assertTrue(
-            !result.output.contains("Non-Null Assertion On Platform Type"),
-            "same-module Java source must not shadow the annotated bytecode; output:\n${result.output}",
-        )
-    }
-
-    @Test
     fun xlintCheckHonorsDisabledAndEnabledProcessors() {
         File(projectDir, "settings.gradle.kts").writeText(
             """
@@ -801,7 +520,6 @@ class XLintGradlePluginFunctionalTest {
 
                 xlint {
                     confidenceLevel.set("EXTREMELY_LOW")
-                    nullabilityBackend.set("default")
                     nullAwayAnnotator.enabled.set(false)
                     $selectionBlock
                 }
@@ -875,4 +593,139 @@ class XLintGradlePluginFunctionalTest {
         )
         return repoDir
     }
+    @Test
+    fun fullStubPipelineReplacesDependencyEntriesAndPassesAnnotationsToKaa() {
+        File(projectDir, "settings.gradle.kts").writeText(
+            """
+            rootProject.name = "xlint-full-stub-sample"
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        val libSrc = File(projectDir, "libsrc/lib/Lib.java")
+        libSrc.parentFile.mkdirs()
+        libSrc.writeText(
+            """
+            package lib;
+
+            public class Lib {
+                public String nullable() { return null; }
+                public String nonNull() { return "ok"; }
+            }
+            """.trimIndent()
+        )
+        val libClasses = File(projectDir, "lib-classes")
+        libClasses.mkdirs()
+        val javac = javax.tools.ToolProvider.getSystemJavaCompiler() ?: error("JDK compiler is required")
+        assertEquals(0, javac.run(null, null, null, "-d", libClasses.absolutePath, libSrc.absolutePath))
+        val libsDir = File(projectDir, "libs").apply { mkdirs() }
+        val libJar = File(libsDir, "lib.jar")
+        java.util.jar.JarOutputStream(libJar.outputStream()).use { out ->
+            libClasses.walkTopDown().filter { it.isFile }.forEach { file ->
+                out.putNextEntry(
+                    java.util.jar.JarEntry(
+                        libClasses.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                    )
+                )
+                file.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
+        }
+        val stubJar = File(projectDir, "lib-stub.jar")
+        writeAnnotatedStubJar(stubJar, "lib/Lib", "nullable", "()Ljava/lang/String;", "Lorg/jspecify/annotations/Nullable;")
+        val cacheDir = File(projectDir, "overlay-cache")
+        File(projectDir, "build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java")
+                id("io.github.xyzboom.xlint")
+            }
+
+            repositories {
+                maven { url = uri("${repoDir.absolutePath.replace("\\", "/")}") }
+            }
+
+            dependencies {
+                implementation(files("libs/lib.jar"))
+            }
+
+            xlint {
+                confidenceLevel.set("EXTREMELY_LOW")
+                nullAwayAnnotator.enabled.set(false)
+                nullAwayAnnotator.libraryStubs.from(files("lib-stub.jar"))
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                import lib.Lib
+
+                fun useNullable(lib: Lib): String = lib.nullable()!!
+                """.trimIndent()
+            )
+        }
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withEnvironment(
+                System.getenv() + mapOf("XLINT_OVERLAY_CACHE_DIR" to cacheDir.absolutePath)
+            )
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("1/1 entries stubbed"),
+            "every direct dependency classpath entry must be replaced by a stub; output:\n${result.output}",
+        )
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Nullable Type"),
+            "KAA should read the nullable stub type; output:\n${result.output}",
+        )
+        assertTrue(
+            !result.output.contains("Non-Null Assertion On Platform Type"),
+            "stub annotation must remove platform type; output:\n${result.output}",
+        )
+        val manifest = File(projectDir, "build/reports/xlint-kaa-input-manifest.json")
+        assertTrue(manifest.isFile, "KAA input manifest should be emitted: ${manifest.absolutePath}")
+        assertTrue(manifest.readText().contains("lib/Lib"), "manifest should list stub owners")
+    }
+
+    private fun writeAnnotatedStubJar(
+        jar: File,
+        owner: String,
+        methodName: String,
+        descriptor: String,
+        annotation: String,
+    ) {
+        val cw = org.objectweb.asm.ClassWriter(0)
+        cw.visit(org.objectweb.asm.Opcodes.V17, org.objectweb.asm.Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object", null)
+        for (name in listOf(methodName, "nonNull")) {
+            val mv = cw.visitMethod(org.objectweb.asm.Opcodes.ACC_PUBLIC, name, descriptor, null, null)
+            mv.visitCode()
+            mv.visitInsn(org.objectweb.asm.Opcodes.ACONST_NULL)
+            mv.visitInsn(org.objectweb.asm.Opcodes.ARETURN)
+            mv.visitMaxs(1, 1)
+            if (name == methodName) {
+                mv.visitTypeAnnotation(
+                    org.objectweb.asm.TypeReference.newTypeReference(
+                        org.objectweb.asm.TypeReference.METHOD_RETURN
+                    ).value,
+                    null,
+                    annotation,
+                    true,
+                )?.visitEnd()
+            }
+            mv.visitEnd()
+        }
+        cw.visitEnd()
+        java.util.jar.JarOutputStream(jar.outputStream()).use { out ->
+            val entry = java.util.jar.JarEntry("$owner.class")
+            entry.time = 0L
+            out.putNextEntry(entry)
+            out.write(cw.toByteArray())
+            out.closeEntry()
+        }
+    }
+
 }

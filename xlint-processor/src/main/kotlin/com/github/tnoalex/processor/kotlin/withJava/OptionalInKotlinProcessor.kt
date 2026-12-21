@@ -12,7 +12,7 @@ import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiElement
 import io.github.xyzboom.xlint.XLintContext
-import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
+import io.github.xyzboom.xlint.analysis.isJavaCallable
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
@@ -218,7 +218,7 @@ class OptionalInKotlinProcessor : IKotlinProcessor {
             val callInfo = callSite.resolveToCall() as? KaSuccessCallInfo ?: return false
             val functionCall = callInfo.call as? KaFunctionCall<*> ?: return false
             val functionSymbol = functionCall.symbol
-            if (functionSymbol.toJavaMethodSubject() == null) return false
+            if (!functionSymbol.isJavaCallable()) return false
 
             val argumentName = argument.getArgumentName()?.asName?.asString()
             val parameter = if (argumentName != null) {

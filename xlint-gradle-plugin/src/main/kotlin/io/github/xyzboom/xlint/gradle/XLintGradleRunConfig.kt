@@ -27,15 +27,5 @@ data class XLintGradleRunConfig(
     val disabledProcessors: List<String> = emptyList(),
     val overlayCacheDir: String? = null,
     val extendRulePath: String? = null,
-    val nullability: XLintGradleNullabilityConfig = XLintGradleNullabilityConfig(),
-)
-
-data class XLintGradleNullabilityConfig(
-    val defaultBackend: XLintGradleBackendSpec = XLintGradleBackendSpec(),
-    val scopedBackends: Map<String, XLintGradleBackendSpec> = emptyMap(),
-)
-
-data class XLintGradleBackendSpec(
-    val id: String = "default",
-    val options: Map<String, String> = emptyMap(),
+    val stubJars: List<String> = emptyList(),
 )

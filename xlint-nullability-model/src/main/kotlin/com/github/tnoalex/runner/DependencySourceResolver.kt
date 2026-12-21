@@ -33,7 +33,7 @@ object DependencySourceResolver {
     }
 
     fun resolveRemoteGit(url: String, ref: String): RemoteGitIdentity {
-        val normalizedUrl = DependencySourceSnapshotCache.normalizeRemoteGitUrl(url)
+        val normalizedUrl = DependencySourceCache.normalizeRemoteGitUrl(url)
         val requestedRef = ref.trim()
         require(requestedRef.isNotEmpty()) { "Remote git ref must not be blank" }
         if (Regex("[0-9a-fA-F]{40}").matches(requestedRef)) {
@@ -65,7 +65,7 @@ object DependencySourceResolver {
             group = group,
             artifact = artifact,
             version = version,
-            sha256 = DependencySourceSnapshotCache.sha256Hex(sourceJar),
+            sha256 = DependencySourceCache.sha256Hex(sourceJar),
         )
     }
 

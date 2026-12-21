@@ -91,7 +91,7 @@ private fun XLintContext.nullabilityOfVariable(
 }
 
 fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): JavaNullability {
-    if (symbol.toJavaMethodSubject() == null) return JavaNullability.UNKNOWN
+    if (!symbol.isJavaCallable()) return JavaNullability.UNKNOWN
     return nullabilityFromStubType(symbol, element)
 }
 

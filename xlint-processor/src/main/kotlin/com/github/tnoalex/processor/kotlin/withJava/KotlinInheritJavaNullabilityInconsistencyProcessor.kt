@@ -9,7 +9,7 @@ import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
 import io.github.xyzboom.xlint.analysis.nullabilityOf
-import io.github.xyzboom.xlint.analysis.toJavaMethodSubject
+import io.github.xyzboom.xlint.analysis.isJavaCallable
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
@@ -49,9 +49,9 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
         private fun KaSession.checkOverride(function: KtNamedFunction) {
             val kotlinSymbol = function.symbol
             val javaOverridden = kotlinSymbol.directlyOverriddenSymbols
-                .firstOrNull { it.toJavaMethodSubject() != null }
+                .firstOrNull { it.isJavaCallable() }
                 ?: kotlinSymbol.allOverriddenSymbols
-                    .firstOrNull { it.toJavaMethodSubject() != null }
+                    .firstOrNull { it.isJavaCallable() }
                 ?: return
 
             val javaFunction = javaOverridden as? KaFunctionSymbol ?: return

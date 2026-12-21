@@ -5,6 +5,7 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
@@ -20,11 +21,12 @@ import java.nio.file.StandardCopyOption
 import javax.inject.Inject
 
 /**
- * Converts NullAwayAnnotator output in the disposable work copy into an XAP
- * nullability snapshot. Inputs are declared explicitly so changes to inferred
- * annotations or scanner metadata cannot reuse a stale snapshot.
+ * Converts NullAwayAnnotator output in the disposable work copy into an annotated
+ * stub JAR. Inputs are declared explicitly so changes to inferred
+ * annotations or scanner metadata cannot reuse a stale stub.
  */
-abstract class NullAwaySnapshotTask : DefaultTask() {
+@CacheableTask
+abstract class NullAwayStubTask : DefaultTask() {
     @get:Classpath
     abstract val toolClasspath: ConfigurableFileCollection
 
@@ -72,43 +74,39 @@ abstract class NullAwaySnapshotTask : DefaultTask() {
         }
         if (cacheContext != null) {
             val (identity, cache) = cacheContext
-            val cachedSnapshot = cache.lookup(identity, cacheFingerprint.get())
-            if (cachedSnapshot != null) {
+            val cachedStub = cache.lookup(identity, cacheFingerprint.get())
+            if (cachedStub != null) {
                 Files.copy(
-                    cachedSnapshot,
+                    cachedStub,
                     output.toPath(),
                     StandardCopyOption.REPLACE_EXISTING,
                 )
                 logger.lifecycle(
-                    "NullAwayAnnotator snapshot cache hit for ${identity.source} @ " +
+                    "NullAwayAnnotator stub cache hit for ${identity.source} @ " +
                         "${identity.commit}; skipping conversion"
                 )
                 return
             }
         }
-        val plan = NullAwaySnapshotPlanner.plan(
+        val plan = NullAwayStubPlanner.plan(
             classesDirs = classesDirs.files,
             rootProjectDir = projectRoot,
             workRoot = workDir.get().asFile,
             relativeProjectPath = projectPathFromRoot.get(),
         )
-        val args = mutableListOf(
-            output.absolutePath,
-            "--analyzed-classes",
-            plan.classRecords.absolutePath,
-        )
+        val args = mutableListOf(output.absolutePath)
         args += plan.classDirs.map { it.absolutePath }
         execOperations.javaexec { spec ->
             spec.setClasspath(toolClasspath)
-            spec.mainClass.set(NullAwayGradleSupport.SNAPSHOT_CONVERTER_MAIN_CLASS)
+            spec.mainClass.set(NullAwayGradleSupport.STUB_CONVERTER_MAIN_CLASS)
             spec.args(args)
         }
         if (cacheContext != null && output.isFile) {
             val (identity, cache) = cacheContext
-            val snapshotJson = output.readText()
-            cache.store(identity, cacheFingerprint.get(), snapshotJson)
+            val artifact = output.readBytes()
+            cache.store(identity, cacheFingerprint.get(), artifact)
             logger.lifecycle(
-                "Stored NullAwayAnnotator snapshot cache for ${identity.source} @ " +
+                "Stored NullAwayAnnotator stub cache for ${identity.source} @ " +
                     "${identity.commit}: ${cache.entryDir(identity, cacheFingerprint.get())}"
             )
         }

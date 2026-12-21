@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputFile
@@ -13,10 +14,11 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * Generates an XAP snapshot from NullAway's curated library models
+ * Generates an annotated stub JAR from NullAway's curated library models
  * (`jspecify-jdk.astubx` and `DefaultLibraryModels`) without touching user
- * sources. The snapshot is attached to the Gradle-only `nullaway` backend.
+ * sources. The stub JAR is passed directly to KAA.
  */
+@CacheableTask
 abstract class NullAwayLibraryModelsTask : DefaultTask() {
     @get:Classpath
     abstract val toolClasspath: ConfigurableFileCollection

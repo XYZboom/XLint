@@ -3,8 +3,6 @@ package com.github.tnoalex.testdata
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import io.github.xyzboom.xlint.XLintContext
-import io.github.xyzboom.xlint.analysis.DefaultNullabilityQueryService
-import io.github.xyzboom.xlint.analysis.NullabilityQueryClient
 import io.github.xyzboom.xlint.config.loadConfig
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
@@ -99,7 +97,6 @@ object TestDataRunner {
                     val context = XLintContext(
                         session = session,
                         confidenceLevel = data.directives.confidence,
-                        nullabilityBackend = NullabilityQueryClient(DefaultNullabilityQueryService()),
                     )
                     val processor = createProcessor(data)
                     processor.configure(loadConfig())

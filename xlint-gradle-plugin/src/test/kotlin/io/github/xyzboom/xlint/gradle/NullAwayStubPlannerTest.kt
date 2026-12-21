@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
-class NullAwaySnapshotPlannerTest {
+class NullAwayStubPlannerTest {
     @TempDir
     lateinit var tempDir: File
 
@@ -20,7 +20,7 @@ class NullAwaySnapshotPlannerTest {
         val recordsDir = File(work, "app/build/nullaway-annotator/annotator/0").apply { mkdirs() }
         val records = File(recordsDir, "class_records.tsv").apply { writeText("header\n") }
 
-        val plan = NullAwaySnapshotPlanner.plan(
+        val plan = NullAwayStubPlanner.plan(
             classesDirs = listOf(classes),
             rootProjectDir = root,
             workRoot = work,
@@ -38,7 +38,7 @@ class NullAwaySnapshotPlannerTest {
         val classes = File(root, "app/build/classes/java/main").apply { mkdirs() }
         File(work, "app/build/classes/java/main").mkdirs()
         val error = runCatching {
-            NullAwaySnapshotPlanner.plan(listOf(classes), root, work, "app")
+            NullAwayStubPlanner.plan(listOf(classes), root, work, "app")
         }.exceptionOrNull()
         assertTrue(error is GradleException)
         assertTrue(error?.message?.contains("class_records.tsv") == true)

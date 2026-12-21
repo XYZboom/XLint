@@ -30,15 +30,5 @@ data class XLintRunConfig(
     val disabledProcessors: List<String> = emptyList(),
     val overlayCacheDir: String? = null,
     val extendRulePath: String? = null,
-    val nullability: XLintNullabilityConfig = XLintNullabilityConfig(),
-)
-
-data class XLintNullabilityConfig(
-    val defaultBackend: XLintBackendSpecConfig = XLintBackendSpecConfig(),
-    val scopedBackends: Map<String, XLintBackendSpecConfig> = emptyMap(),
-)
-
-data class XLintBackendSpecConfig(
-    val id: String = "default",
-    val options: Map<String, String> = emptyMap(),
+    val stubJars: List<String> = emptyList(),
 )

@@ -61,12 +61,12 @@ class DependencySourceResolverTest {
             target,
         )
         assertEquals(
-            DependencySourceSnapshotCache.sha256Hex(sourceJar),
-            DependencySourceSnapshotCache.sha256Hex(target),
+            DependencySourceCache.sha256Hex(sourceJar),
+            DependencySourceCache.sha256Hex(target),
         )
         val identity = DependencySourceResolver.mavenSourceIdentity("org.example", "lib", "1.2.3", target)
         assertTrue(identity.cacheKey.startsWith("maven:org.example:lib:1.2.3:sources:"))
-        assertTrue(identity.cacheKey.endsWith(DependencySourceSnapshotCache.sha256Hex(target)))
+        assertTrue(identity.cacheKey.endsWith(DependencySourceCache.sha256Hex(target)))
 
         val unpacked = tempDir.resolve("src")
         DependencySourceResolver.unpackSourceJar(target, unpacked)

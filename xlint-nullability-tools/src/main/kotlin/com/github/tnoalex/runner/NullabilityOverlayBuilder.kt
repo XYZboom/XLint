@@ -1,11 +1,5 @@
 package com.github.tnoalex.runner
 
-import io.github.xyzboom.xlint.analysis.Element
-import io.github.xyzboom.xlint.analysis.JavaNullability
-import io.github.xyzboom.xlint.analysis.NullabilityFact
-import io.github.xyzboom.xlint.analysis.NullabilitySnapshot
-import io.github.xyzboom.xlint.analysis.NULLABILITY_PROPERTY
-import io.github.xyzboom.xlint.analysis.Subject
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.ClassWriter
@@ -23,24 +17,17 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
- * Builds an annotated overlay of Java class files from a nullability snapshot.
+ * Builds JSpecify-annotated stub classfiles/JARs from build-time facts.
  *
- * The original archives/directories are treated as read-only. Only a copy is
- * written to [outputPath]. Facts are injected as JSpecify declaration/type-use
- * annotations on method returns, method parameters, and fields so that Kotlin
- * Analysis API consumers see real nullable/non-null Java types without XLint
- * maintaining a second Kotlin propagation engine.
- *
- * Facts that cannot be matched to a class/member, primitive descriptors, void
- * returns, or conflicting facts are left unannotated and reported in
- * [OverlayResult.skippedFacts].
+ * Original archives/directories are treated as read-only. Only copies are
+ * written to the requested output path.
  */
 object NullabilityOverlayBuilder {
     const val JSPECIFY_NULLABLE = "Lorg/jspecify/annotations/Nullable;"
     const val JSPECIFY_NONNULL = "Lorg/jspecify/annotations/NonNull;"
 
     /** Bump when annotation injection semantics or bytecode layout change. */
-    const val BUILDER_VERSION = "1"
+    const val BUILDER_VERSION = "2"
 
     private const val AAR_CLASSES_JAR = "classes.jar"
 
@@ -62,13 +49,13 @@ object NullabilityOverlayBuilder {
     private data class FieldKey(val owner: String, val name: String, val descriptor: String)
 
     private data class MethodFacts(
-        val returns: MutableMap<Element, JavaNullability> = LinkedHashMap(),
-        val parameters: MutableMap<Int, JavaNullability> = LinkedHashMap(),
+        val returns: MutableMap<String, String> = LinkedHashMap(),
+        val parameters: MutableMap<Int, String> = LinkedHashMap(),
     )
 
-    private class FactIndex(facts: Collection<NullabilityFact>) {
+    private class FactIndex(facts: Collection<StubFact>) {
         val methods = LinkedHashMap<MethodKey, MethodFacts>()
-        val fields = LinkedHashMap<FieldKey, JavaNullability>()
+        val fields = LinkedHashMap<FieldKey, String>()
         var inputFacts: Int = 0
             private set
         var rejectedFacts: Int = 0
@@ -76,80 +63,53 @@ object NullabilityOverlayBuilder {
 
         init {
             for (fact in facts) {
-                if (fact.property != NULLABILITY_PROPERTY) {
+                val value = normalizeValue(fact.value)
+                if (value == null) {
                     rejectedFacts++
                     continue
                 }
-                if (fact.value == JavaNullability.UNKNOWN) {
-                    rejectedFacts++
-                    continue
-                }
-                inputFacts++
-                when (val subject = fact.subject) {
-                    is Subject.JavaMethod -> {
-                        if (fact.element == Element.Field) {
-                            rejectedFacts++
-                            continue
-                        }
-                        val key = MethodKey(
-                            owner = normalizeOwner(subject.owner),
-                            name = subject.name,
-                            descriptor = subject.descriptor,
-                        )
-                        val methodFacts = methods.getOrPut(key) { MethodFacts() }
-                        when (val element = fact.element) {
-                            Element.Return -> {
-                                methodFacts.returns[element] = merge(
-                                    methodFacts.returns[element],
-                                    fact.value,
-                                )
-                            }
-
-                            is Element.Parameter -> {
-                                methodFacts.parameters[element.index] = merge(
-                                    methodFacts.parameters[element.index],
-                                    fact.value,
-                                )
-                            }
-
-                            Element.Field -> error("handled above")
-                        }
-                    }
-
-                    is Subject.JavaField -> {
-                        if (fact.element != Element.Field) {
-                            rejectedFacts++
-                            continue
-                        }
-                        val key = FieldKey(
-                            owner = normalizeOwner(subject.owner),
-                            name = subject.name,
-                            descriptor = subject.descriptor,
-                        )
-                        fields[key] = merge(fields[key], fact.value)
-                    }
-
-                    is Subject.Position -> {
+                val owner = normalizeOwner(fact.owner)
+                if (fact.subjectKind == "field" || fact.elementKind == "field") {
+                    if (fact.elementKind != "field") {
                         rejectedFacts++
                         continue
                     }
+                    inputFacts++
+                    val key = FieldKey(owner, fact.name, fact.descriptor)
+                    fields[key] = merge(fields[key], value)
+                } else {
+                    inputFacts++
+                    val key = MethodKey(owner, fact.name, fact.descriptor)
+                    val methodFacts = methods.getOrPut(key) { MethodFacts() }
+                    when (fact.elementKind) {
+                        "return" -> methodFacts.returns["return"] = merge(
+                            methodFacts.returns["return"],
+                            value,
+                        )
+                        "parameter" -> {
+                            val index = fact.parameterIndex
+                            if (index == null || index < 0) {
+                                rejectedFacts++
+                                continue
+                            }
+                            methodFacts.parameters[index] = merge(
+                                methodFacts.parameters[index],
+                                value,
+                            )
+                        }
+                        else -> {
+                            rejectedFacts++
+                            continue
+                        }
+                    }
                 }
             }
-        }
-
-        fun expectedFactCount(): Int {
-            val methodCount = methods.values.sumOf { method ->
-                method.returns.count { it.value != JavaNullability.UNKNOWN } +
-                    method.parameters.count { it.value != JavaNullability.UNKNOWN }
-            }
-            val fieldCount = fields.values.count { it != JavaNullability.UNKNOWN }
-            return methodCount + fieldCount
         }
     }
 
     fun buildJar(
         sourceJar: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
         outputJar: Path,
     ): OverlayResult {
         require(Files.isRegularFile(sourceJar)) { "Source jar does not exist: $sourceJar" }
@@ -187,30 +147,96 @@ object NullabilityOverlayBuilder {
             Files.deleteIfExists(temp)
             throw t
         }
-        val result = OverlayResult(
+        return OverlayResult(
             outputPath = outputJar,
             classCount = classCount,
             annotationsWritten = annotationsWritten,
             skippedFacts = facts.size - annotationsWritten,
         )
-        return result
     }
 
-    fun buildJar(
-        sourceJar: Path,
-        snapshot: NullabilitySnapshot,
+    /**
+     * Annotates an in-memory set of classfiles and writes a standalone stub JAR.
+     * Used by library-model conversion: only classes that have facts are emitted.
+     */
+    fun buildStubJar(
+        classes: Map<String, ByteArray>,
+        facts: Collection<StubFact>,
         outputJar: Path,
-    ): OverlayResult = buildJar(sourceJar, snapshot.facts, outputJar)
+    ): OverlayResult {
+        val index = FactIndex(facts)
+        val parent = outputJar.toAbsolutePath().parent
+        if (parent != null) Files.createDirectories(parent)
+        val temp = Files.createTempFile(parent ?: Path.of("."), outputJar.fileName.toString(), ".tmp")
+        var classCount = 0
+        var annotationsWritten = 0
+        try {
+            JarOutputStream(Files.newOutputStream(temp)).use { out ->
+                for ((owner, bytes) in classes.toSortedMap()) {
+                    val entry = ZipEntry("$owner.class")
+                    entry.time = 0L
+                    out.putNextEntry(entry)
+                    out.write(transformClass(bytes, index) { annotationsWritten++ })
+                    out.closeEntry()
+                    classCount++
+                }
+            }
+            Files.move(temp, outputJar, StandardCopyOption.REPLACE_EXISTING)
+        } catch (t: Throwable) {
+            Files.deleteIfExists(temp)
+            throw t
+        }
+        return OverlayResult(
+            outputPath = outputJar,
+            classCount = classCount,
+            annotationsWritten = annotationsWritten,
+            skippedFacts = facts.size - annotationsWritten,
+        )
+    }
 
     /**
-     * Builds an annotated overlay of an Android AAR. Every entry except
-     * `classes.jar` is copied byte-for-byte; `classes.jar` is rebuilt with
-     * injected JSpecify annotations. An AAR without `classes.jar` is copied
-     * unchanged and reports zero annotations written.
+     * Packages already-annotated compiled classes into a stub JAR. Used for
+     * project Java and dependency-source analysis, where NullAwayAnnotator has
+     * already produced annotated classfiles in its work copy.
      */
+    fun packAnnotatedClasses(classDirs: List<Path>, outputJar: Path): OverlayResult {
+        val parent = outputJar.toAbsolutePath().parent
+        if (parent != null) Files.createDirectories(parent)
+        val temp = Files.createTempFile(parent ?: Path.of("."), outputJar.fileName.toString(), ".tmp")
+        var classCount = 0
+        try {
+            JarOutputStream(Files.newOutputStream(temp)).use { out ->
+                val entries = sortedMapOf<String, Path>()
+                for (dir in classDirs) {
+                    if (!Files.isDirectory(dir)) continue
+                    Files.walk(dir).use { stream ->
+                        stream.filter { Files.isRegularFile(it) }
+                            .forEach { file ->
+                                val relative = dir.relativize(file).toString().replace('\\', '/')
+                                entries.putIfAbsent(relative, file)
+                            }
+                    }
+                }
+                for ((name, file) in entries) {
+                    if (name.endsWith(".class")) classCount++
+                    val entry = ZipEntry(name)
+                    entry.time = 0L
+                    out.putNextEntry(entry)
+                    out.write(Files.readAllBytes(file))
+                    out.closeEntry()
+                }
+            }
+            Files.move(temp, outputJar, StandardCopyOption.REPLACE_EXISTING)
+        } catch (t: Throwable) {
+            Files.deleteIfExists(temp)
+            throw t
+        }
+        return OverlayResult(outputJar, classCount, 0, 0)
+    }
+
     fun buildAar(
         sourceAar: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
         outputAar: Path,
     ): OverlayResult {
         require(Files.isRegularFile(sourceAar)) { "Source aar does not exist: $sourceAar" }
@@ -278,15 +304,9 @@ object NullabilityOverlayBuilder {
         )
     }
 
-    fun buildAar(
-        sourceAar: Path,
-        snapshot: NullabilitySnapshot,
-        outputAar: Path,
-    ): OverlayResult = buildAar(sourceAar, snapshot.facts, outputAar)
-
     fun buildClassesDir(
         sourceClassesDir: Path,
-        facts: Collection<NullabilityFact>,
+        facts: Collection<StubFact>,
         outputClassesDir: Path,
     ): OverlayResult {
         require(Files.isDirectory(sourceClassesDir)) {
@@ -322,12 +342,6 @@ object NullabilityOverlayBuilder {
             skippedFacts = facts.size - annotationsWritten,
         )
     }
-
-    fun buildClassesDir(
-        sourceClassesDir: Path,
-        snapshot: NullabilitySnapshot,
-        outputClassesDir: Path,
-    ): OverlayResult = buildClassesDir(sourceClassesDir, snapshot.facts, outputClassesDir)
 
     private fun deleteRecursively(path: Path) {
         if (!Files.exists(path)) return
@@ -368,7 +382,7 @@ object NullabilityOverlayBuilder {
                 ): FieldVisitor? {
                     val base = super.visitField(access, name, descriptor, signature, value) ?: return null
                     val fact = index.fields[FieldKey(owner, name, descriptor)]
-                    if (fact == null || fact == JavaNullability.UNKNOWN || Type.getType(descriptor).sort in PRIMITIVE_SORTS) {
+                    if (fact == null || Type.getType(descriptor).sort in PRIMITIVE_SORTS) {
                         return base
                     }
                     return object : FieldVisitor(Opcodes.ASM9, base) {
@@ -396,9 +410,8 @@ object NullabilityOverlayBuilder {
                     val methodFacts = index.methods[MethodKey(owner, name, descriptor)] ?: return base
                     return object : MethodVisitor(Opcodes.ASM9, base) {
                         override fun visitEnd() {
-                            val returnFact = methodFacts.returns[Element.Return]
+                            val returnFact = methodFacts.returns["return"]
                             if (returnFact != null &&
-                                returnFact != JavaNullability.UNKNOWN &&
                                 Type.getReturnType(descriptor).sort !in PRIMITIVE_SORTS
                             ) {
                                 super.visitTypeAnnotation(
@@ -411,7 +424,6 @@ object NullabilityOverlayBuilder {
                             }
                             val argumentTypes = Type.getArgumentTypes(descriptor)
                             for ((parameterIndex, fact) in methodFacts.parameters) {
-                                if (fact == JavaNullability.UNKNOWN) continue
                                 val argumentType = argumentTypes.getOrNull(parameterIndex) ?: continue
                                 if (argumentType.sort in PRIMITIVE_SORTS) continue
                                 super.visitTypeAnnotation(
@@ -432,21 +444,23 @@ object NullabilityOverlayBuilder {
         return writer.toByteArray()
     }
 
-    private fun annotationDescriptor(value: JavaNullability): String {
-        return when (value) {
-            JavaNullability.NULLABLE -> JSPECIFY_NULLABLE
-            JavaNullability.NONNULL -> JSPECIFY_NONNULL
-            JavaNullability.UNKNOWN -> error("UNKNOWN must not be annotated")
-        }
+    private fun normalizeValue(value: String): String? = when (value) {
+        "nullable" -> "nullable"
+        "nonNull" -> "nonNull"
+        else -> null
     }
 
-    private fun merge(existing: JavaNullability?, incoming: JavaNullability): JavaNullability {
+    private fun annotationDescriptor(value: String): String = when (value) {
+        "nullable" -> JSPECIFY_NULLABLE
+        "nonNull" -> JSPECIFY_NONNULL
+        else -> error("UNKNOWN must not be annotated")
+    }
+
+    private fun merge(existing: String?, incoming: String): String {
         if (existing == null) return incoming
-        if (existing == JavaNullability.UNKNOWN) return JavaNullability.UNKNOWN
+        if (existing == "unknown") return "unknown"
         if (existing == incoming) return existing
-        // Contradictory facts stay conflicted even if a later fact repeats an
-        // earlier value; the result must not depend on input order.
-        return JavaNullability.UNKNOWN
+        return "unknown"
     }
 
     private fun normalizeOwner(owner: String): String {

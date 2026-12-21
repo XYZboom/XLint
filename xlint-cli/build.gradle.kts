@@ -33,7 +33,6 @@ val intellijRegistryResources by configurations.creating {
 dependencies {
     api(project(":xlint-core"))
     runtimeOnly(project(":xlint-processor"))
-    runtimeOnly(project(":xlint-jar-infer-service"))
     implementation(project(":xlint-formatter"))
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.20")
     implementation("com.github.ajalt.clikt:clikt:4.2.2")
