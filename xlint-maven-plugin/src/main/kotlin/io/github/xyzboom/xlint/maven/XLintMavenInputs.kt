@@ -36,9 +36,6 @@ internal object XLintMavenInputs {
             .map { resolve(basedir, it) }
             .filter { it.isDirectory }
             .forEach { roots += it.canonicalFile }
-        // Kotlin Maven builds do not always register src/main/kotlin as a compiler source root.
-        val kotlinDir = File(basedir, "src/main/kotlin")
-        if (kotlinDir.isDirectory) roots += kotlinDir.canonicalFile
         return roots.toList()
     }
 
@@ -76,8 +73,10 @@ internal object XLintMavenInputs {
         project.runtimeClasspathElements.orEmpty().map(::File).filter { it.exists() }.forEach {
             entries += it.canonicalFile
         }
-        val classes = File(project.build.directory, "classes")
-        if (classes.isDirectory) entries += classes.canonicalFile
+        val outputDirectory = project.build.outputDirectory?.takeIf { it.isNotBlank() }?.let(::File)
+        if (outputDirectory != null && outputDirectory.isDirectory) {
+            entries += outputDirectory.canonicalFile
+        }
         return entries.map { it.absolutePath }
     }
 

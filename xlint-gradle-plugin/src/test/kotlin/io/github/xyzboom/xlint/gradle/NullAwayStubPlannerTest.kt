@@ -25,6 +25,7 @@ class NullAwayStubPlannerTest {
             rootProjectDir = root,
             workRoot = work,
             relativeProjectPath = "app",
+            annotatorOutputPath = "build/nullaway-annotator/annotator",
         )
 
         assertEquals(listOf(copiedClasses.canonicalFile), plan.classDirs.map { it.canonicalFile })
@@ -38,7 +39,13 @@ class NullAwayStubPlannerTest {
         val classes = File(root, "app/build/classes/java/main").apply { mkdirs() }
         File(work, "app/build/classes/java/main").mkdirs()
         val error = runCatching {
-            NullAwayStubPlanner.plan(listOf(classes), root, work, "app")
+            NullAwayStubPlanner.plan(
+                listOf(classes),
+                root,
+                work,
+                "app",
+                "build/nullaway-annotator/annotator",
+            )
         }.exceptionOrNull()
         assertTrue(error is GradleException)
         assertTrue(error?.message?.contains("class_records.tsv") == true)

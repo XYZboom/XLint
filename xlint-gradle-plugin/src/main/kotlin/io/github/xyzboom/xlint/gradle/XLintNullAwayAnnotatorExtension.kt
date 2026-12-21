@@ -25,7 +25,28 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
     val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 
     /** NullAwayAnnotator (`annotator-core`) version resolved from repositories. */
-    val version: Property<String> = objects.property(String::class.java).convention("1.3.19")
+    val version: Property<String> = objects.property(String::class.java)
+        .convention(DEFAULT_ANNOTATOR_VERSION)
+
+    /** NullAway version used by the generated dependency-source harness. */
+    val nullAwayVersion: Property<String> = objects.property(String::class.java).convention("0.14.4")
+
+    /** Error Prone version used by the generated dependency-source harness. */
+    val errorProneVersion: Property<String> = objects.property(String::class.java).convention("2.27.0")
+
+    /** Error Prone Gradle plugin version used by the generated dependency-source harness. */
+    val errorPronePluginVersion: Property<String> = objects.property(String::class.java).convention("4.4.0")
+
+    /** JSR-305 version used by the generated dependency-source harness. */
+    val jsr305Version: Property<String> = objects.property(String::class.java).convention("3.0.2")
+
+    /**
+     * Optional `org.gradle.jvmargs` value written for the generated
+     * dependency-source harness. Empty means do not override the target
+     * Gradle build's JVM memory settings.
+     */
+    val dependencyHarnessJvmArgs: Property<String> =
+        objects.property(String::class.java).convention("")
 
     /**
      * Build command that compiles the target project with NullAway and
@@ -128,4 +149,8 @@ abstract class XLintNullAwayAnnotatorExtension @Inject constructor(objects: Obje
      * converters, supplied directly to KAA.
      */
     val libraryStubs: ConfigurableFileCollection = objects.fileCollection()
+
+    companion object {
+        const val DEFAULT_ANNOTATOR_VERSION = "1.3.19"
+    }
 }

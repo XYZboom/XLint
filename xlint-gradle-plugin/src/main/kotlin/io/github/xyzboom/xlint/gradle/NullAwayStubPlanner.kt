@@ -14,6 +14,7 @@ internal object NullAwayStubPlanner {
         rootProjectDir: File,
         workRoot: File,
         relativeProjectPath: String,
+        annotatorOutputPath: String,
     ): NullAwayStubPlan {
         val rootPath = rootProjectDir.toPath()
         val classDirs = classesDirs.mapNotNull { dir ->
@@ -37,7 +38,7 @@ internal object NullAwayStubPlanner {
         } else {
             File(workRoot, relativeProject)
         }
-        val classRecords = File(copiedProjectDir, NullAwayAnnotateTask.ANNOTATOR_OUTPUT_DIR)
+        val classRecords = File(copiedProjectDir, annotatorOutputPath)
             .walkTopDown()
             .filter { it.isFile && it.name == NullAwayAnnotateTask.CLASS_RECORDS_FILE }
             .maxByOrNull { it.lastModified() }
