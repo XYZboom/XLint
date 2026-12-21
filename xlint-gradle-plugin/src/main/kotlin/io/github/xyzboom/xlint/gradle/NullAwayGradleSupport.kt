@@ -395,7 +395,7 @@ internal class NullAwayGradleSupport(
 
     override fun stubJars(): List<File> {
         val result = LinkedHashSet<File>()
-        if (annotatorExtension.enabled.get() && annotatorExtension.libraryModels.get()) {
+        if (annotatorExtension.libraryModels.get()) {
             annotatorExtension.libraryModelsStubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
         }
         if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
