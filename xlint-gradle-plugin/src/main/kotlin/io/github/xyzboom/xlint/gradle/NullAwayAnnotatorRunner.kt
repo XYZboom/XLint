@@ -47,8 +47,7 @@ internal object NullAwayAnnotatorRunner {
         }
 
         // NullAwayAnnotator requires an empty output directory; paths.tsv belongs there too.
-        val annotatorOutDir = File(annotatorOutputPath)
-            .let { if (it.isAbsolute) it else File(copiedProjectDir, annotatorOutputPath) }
+        val annotatorOutDir = resolveAnnotatorOutputDir(copiedProjectDir, workRoot, annotatorOutputPath)
         annotatorOutDir.deleteRecursively()
         annotatorOutDir.mkdirs()
         val nullawayConfig = File(annotatorOutDir, "nullaway.xml")
@@ -78,6 +77,24 @@ internal object NullAwayAnnotatorRunner {
                 }
             }
         }
+    }
+
+    internal fun resolveAnnotatorOutputDir(
+        copiedProjectDir: File,
+        workRoot: File,
+        annotatorOutputPath: String,
+    ): File {
+        val raw = File(annotatorOutputPath)
+        val candidate = if (raw.isAbsolute) raw else File(copiedProjectDir, annotatorOutputPath)
+        val normalized = candidate.toPath().toAbsolutePath().normalize()
+        val workRootPath = workRoot.toPath().toAbsolutePath().normalize()
+        if (!normalized.startsWith(workRootPath)) {
+            throw GradleException(
+                "XLint annotator output directory must stay inside the disposable work root: " +
+                    "$normalized (work root: $workRootPath)"
+            )
+        }
+        return normalized.toFile()
     }
 
     internal fun annotatorCommandLine(

@@ -38,8 +38,11 @@ internal object NullAwayStubPlanner {
         } else {
             File(workRoot, relativeProject)
         }
-        val recordsRoot = File(annotatorOutputPath)
-            .let { if (it.isAbsolute) it else File(copiedProjectDir, annotatorOutputPath) }
+        val recordsRoot = NullAwayAnnotatorRunner.resolveAnnotatorOutputDir(
+            copiedProjectDir,
+            workRoot,
+            annotatorOutputPath,
+        )
         val classRecords = recordsRoot
             .walkTopDown()
             .filter { it.isFile && it.name == NullAwayAnnotateTask.CLASS_RECORDS_FILE }

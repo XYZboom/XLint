@@ -73,6 +73,25 @@ class XLintMavenPluginTest {
     }
 
     @Test
+    fun `source roots derive sibling Kotlin directory from Maven source directory`(@TempDir tempDir: Path) {
+        val javaRoot = Files.createDirectories(tempDir.resolve("custom-src/java")).toFile()
+        val kotlinRoot = Files.createDirectories(tempDir.resolve("custom-src/kotlin")).toFile()
+        val project = MavenProject()
+        val build = Build()
+        build.directory = tempDir.resolve("custom-target").toString()
+        build.sourceDirectory = javaRoot.absolutePath
+        project.build = build
+        project.addCompileSourceRoot(javaRoot.absolutePath)
+
+        val roots = XLintMavenInputs.collectSourceRoots(project, null, tempDir.toFile())
+
+        assertEquals(
+            setOf(javaRoot.canonicalFile, kotlinRoot.canonicalFile),
+            roots.toSet(),
+        )
+    }
+
+    @Test
     fun `explicit include files are validated`(@TempDir tempDir: Path) {
         val existing = Files.writeString(tempDir.resolve("A.kt"), "class A").toFile()
         assertEquals(

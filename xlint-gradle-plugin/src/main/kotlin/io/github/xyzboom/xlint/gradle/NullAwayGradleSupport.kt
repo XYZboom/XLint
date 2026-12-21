@@ -2,6 +2,7 @@ package io.github.xyzboom.xlint.gradle
 
 import org.gradle.api.Project
 import org.gradle.api.Task
+import org.gradle.api.GradleException
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.file.SourceDirectorySet
@@ -57,9 +58,13 @@ internal class NullAwayGradleSupport(
                     val destinations = LinkedHashSet<File>()
                     destinations.addAll(sourceSet.output.classesDirs.files)
                     sourceSet.java.destinationDirectory.orNull?.asFile?.let(destinations::add)
-                    destinations.filter { it.isDirectory }.forEach(candidateDirs::add)
-                    if (candidateDirs.isEmpty()) {
-                        sourceSet.output.classesDirs.files.forEach(candidateDirs::add)
+                    val existing = destinations.filter { it.isDirectory }
+                    if (existing.isNotEmpty()) {
+                        candidateDirs.addAll(existing)
+                    } else if (!AndroidSourceSetSupport.isAndroidProject(candidate)) {
+                        // Non-Android projects may not have compiled yet when this
+                        // provider is resolved; keep the declared destinations.
+                        candidateDirs.addAll(destinations)
                     }
                 }
                 if (candidateDirs.isEmpty() && AndroidSourceSetSupport.isAndroidProject(candidate)) {
@@ -299,13 +304,11 @@ internal class NullAwayGradleSupport(
         }
     }
 
-    private fun annotatorOutputRelativePath(): String {
-        val projectDir = project.projectDir.toPath().toAbsolutePath().normalize()
-        val outputDir = annotatorExtension.outputDir.dir("annotator")
-            .get().asFile.toPath().toAbsolutePath().normalize()
-        val relative = projectDir.relativize(outputDir).toString().replace(File.separatorChar, '/')
-        return if (relative.startsWith("../")) outputDir.toString() else relative
-    }
+    private fun annotatorOutputRelativePath(): String = relativeAnnotatorOutputPath(
+        projectDir = project.projectDir,
+        rootProjectDir = project.rootProject.projectDir,
+        outputDir = annotatorExtension.outputDir.dir("annotator").get().asFile,
+    )
 
     private fun collectKotlinSkeletonSourceDirs(): List<File> {
         val dirs = LinkedHashSet<File>()
@@ -392,18 +395,20 @@ internal class NullAwayGradleSupport(
     private fun upstreamProjectDependencies(): List<Project> {
         val result = LinkedHashSet<Project>()
         val configurations = LinkedHashSet<Configuration>()
-        val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
-        val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
-        if (sourceSet != null) {
-            listOf(
-                sourceSet.compileClasspathConfigurationName,
-                sourceSet.runtimeClasspathConfigurationName,
-            ).mapNotNull { project.configurations.findByName(it) }
-                .forEach(configurations::add)
-        } else if (AndroidSourceSetSupport.isAndroidProject(project)) {
+        if (AndroidSourceSetSupport.isAndroidProject(project)) {
             configurations.addAll(
                 AndroidSourceSetSupport.analysisConfigurations(project, extension.variant.orNull)
             )
+        } else {
+            val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
+            val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
+            if (sourceSet != null) {
+                listOf(
+                    sourceSet.compileClasspathConfigurationName,
+                    sourceSet.runtimeClasspathConfigurationName,
+                ).mapNotNull { project.configurations.findByName(it) }
+                    .forEach(configurations::add)
+            }
         }
         for (configuration in configurations) {
             if (!configuration.isCanBeResolved) continue
@@ -488,4 +493,21 @@ internal class NullAwayGradleSupport(
         const val LIBRARY_MODELS_CONVERTER_MAIN_CLASS =
             "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
     }
+}
+
+internal fun relativeAnnotatorOutputPath(
+    projectDir: File,
+    rootProjectDir: File,
+    outputDir: File,
+): String {
+    val rootPath = rootProjectDir.toPath().toAbsolutePath().normalize()
+    val projectPath = projectDir.toPath().toAbsolutePath().normalize()
+    val outputPath = outputDir.toPath().toAbsolutePath().normalize()
+    if (!outputPath.startsWith(rootPath)) {
+        throw GradleException(
+            "XLint annotator output directory must be inside the root project directory: " +
+                "$outputPath (root: $rootPath)"
+        )
+    }
+    return projectPath.relativize(outputPath).toString().replace(File.separatorChar, '/')
 }
