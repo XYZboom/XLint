@@ -13,10 +13,13 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaSuccessCallInfo
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaErrorType
+import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -77,13 +80,52 @@ private fun XLintContext.nullabilityOfVariable(
         else -> JavaNullability.UNKNOWN
     }
     if (direct != JavaNullability.UNKNOWN) return direct
+    if (symbol is KaSyntheticJavaPropertySymbol || symbol is KaJavaFieldSymbol) {
+        val fromStub = nullabilityFromStubType(symbol)
+        if (fromStub != JavaNullability.UNKNOWN) return fromStub
+    }
     return session.nullabilityOfInitializer(this, symbol, visited)
 }
 
 fun XLintContext.nullabilityOf(symbol: KaCallableSymbol, element: Element): JavaNullability {
-    return symbol.toJavaMethodSubject()
-        ?.let { queryNullability(it, element, symbol.nullabilityScope()) }
-        ?: JavaNullability.UNKNOWN
+    val subject = symbol.toJavaMethodSubject() ?: return JavaNullability.UNKNOWN
+    val fromBackend = queryNullability(subject, element, symbol.nullabilityScope())
+    if (fromBackend != JavaNullability.UNKNOWN) return fromBackend
+    val fromStub = nullabilityFromStubType(symbol, element)
+    return if (fromStub != JavaNullability.UNKNOWN) fromStub else JavaNullability.UNKNOWN
+}
+
+private fun XLintContext.nullabilityFromStubType(symbol: KaVariableSymbol): JavaNullability {
+    return with(session) {
+        kaaTypeNullability(symbol.returnType)
+    }
+}
+
+private fun XLintContext.nullabilityFromStubType(
+    symbol: KaCallableSymbol,
+    element: Element,
+): JavaNullability {
+    return with(session) {
+        val type = when (element) {
+            Element.Return -> symbol.returnType
+            is Element.Parameter -> (symbol as? KaFunctionSymbol)
+                ?.valueParameters
+                ?.getOrNull(element.index)
+                ?.returnType
+
+            Element.Field -> null
+        }
+        type?.let { kaaTypeNullability(it) } ?: JavaNullability.UNKNOWN
+    }
+}
+
+private fun KaSession.kaaTypeNullability(type: KaType): JavaNullability {
+    return when {
+        type is KaErrorType -> JavaNullability.UNKNOWN
+        type.isMarkedNullable -> JavaNullability.NULLABLE
+        !type.hasFlexibleNullability -> JavaNullability.NONNULL
+        else -> JavaNullability.UNKNOWN
+    }
 }
 
 /**
