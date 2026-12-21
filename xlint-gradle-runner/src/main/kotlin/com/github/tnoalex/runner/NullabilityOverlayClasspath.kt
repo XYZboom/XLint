@@ -64,7 +64,6 @@ object NullabilityOverlayClasspath {
         val unmatched = relevantFacts.filter { factOwner(it) !in matchedOwners }
         val stub = buildStubJar(unmatched, cache, classBytesProvider)
         if (stub != null) {
-            result.add(0, stub.overlayPath)
             annotations += stub.annotationsWritten
             if (stub.cacheHit) hits++
         }
