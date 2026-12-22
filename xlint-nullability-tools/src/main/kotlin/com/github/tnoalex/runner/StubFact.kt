@@ -2,7 +2,7 @@ package com.github.tnoalex.runner
 
 /** Provenance of a nullability fact, in increasing precedence order. */
 enum class FactOrigin(val priority: Int) {
-    /** Fixed table/handwritten assumption (DefaultLibraryModels, JSpecify JDK snapshot, curated). */
+    /** Fixed table/handwritten assumption (DefaultLibraryModels, JSpecify JDK snapshot). */
     HARDCODED_MODEL(0),
     UNKNOWN(1),
     /** Derived by the NullAway/NullAwayAnnotator analysis pipeline. */

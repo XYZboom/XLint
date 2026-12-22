@@ -4,7 +4,7 @@ import org.apache.maven.plugin.MojoFailureException
 import org.apache.maven.plugin.logging.Log
 import java.io.File
 
-/** Shared entry point for the NullAway curated library-models stub converter. */
+/** Shared entry point for the NullAway library-models stub converter. */
 internal object XLintLibraryModelsSupport {
     private const val CONVERTER_MAIN_CLASS =
         "com.github.tnoalex.runner.NullAwayLibraryModelsConverter"
@@ -21,7 +21,6 @@ internal object XLintLibraryModelsSupport {
         jspecifyJdkAstubx: File? = null,
         skipJSpecifyJdk: Boolean = false,
         skipDefaultLibraryModels: Boolean = false,
-        skipCuratedModels: Boolean = false,
         logPrefix: String = "xlint library-models",
     ) {
         output.parentFile?.mkdirs()
@@ -34,7 +33,6 @@ internal object XLintLibraryModelsSupport {
         }
         if (skipJSpecifyJdk) args += "--skip-jspecify-jdk"
         if (skipDefaultLibraryModels) args += "--skip-default-library-models"
-        if (skipCuratedModels) args += "--skip-curated-models"
         val command = runner.buildToolCommand(CONVERTER_MAIN_CLASS, args)
         log.info("Generating NullAway library models stub: ${output.absolutePath}")
         runner.execute(command, workDir, log, logPrefix)

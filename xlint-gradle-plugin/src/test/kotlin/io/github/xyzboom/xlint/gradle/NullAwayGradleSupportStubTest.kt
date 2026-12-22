@@ -70,4 +70,71 @@ class NullAwayGradleSupportStubTest {
             "transitive Java stub should be visible to Kotlin-only module; got $jars",
         )
     }
+
+    @Test
+    fun `sibling module does not receive unrelated transitive project stubs`() {
+        val rootDir = File(tempDir, "sibling-root").apply { mkdirs() }
+        val root = ProjectBuilder.builder()
+            .withName("root")
+            .withProjectDir(rootDir)
+            .build()
+
+        fun child(name: String): Project {
+            val dir = File(rootDir, name).apply { mkdirs() }
+            return ProjectBuilder.builder()
+                .withName(name)
+                .withParent(root)
+                .withProjectDir(dir)
+                .build()
+        }
+
+        val plugin = XLintGradlePlugin()
+        val base = child("base").also { project ->
+            project.pluginManager.apply("java")
+            plugin.apply(project)
+            File(project.projectDir, "src/main/java/base").apply { mkdirs() }
+        }
+        val bridge = child("bridge").also { project ->
+            project.pluginManager.apply("java")
+            plugin.apply(project)
+        }
+        val app = child("app").also { project ->
+            project.pluginManager.apply("java")
+        }
+        val isolated = child("isolated").also { project ->
+            project.pluginManager.apply("java")
+        }
+
+        File(base.projectDir, "src/main/java/base/Base.java").writeText(
+            """
+            package base;
+            public class Base {
+                public String value() { return null; }
+            }
+            """.trimIndent()
+        )
+
+        bridge.dependencies.add("implementation", bridge.project(":base"))
+        app.dependencies.add("implementation", app.project(":bridge"))
+
+        val baseStub = base.extensions.getByType(XLintExtension::class.java)
+            .nullAwayAnnotator.stubFile.get().asFile
+        baseStub.parentFile.mkdirs()
+        baseStub.writeText("stub")
+
+        fun supportFor(target: Project): NullAwayGradleSupport {
+            val targetExtension = target.extensions.create("xlint", XLintExtension::class.java)
+            val toolClasspath = target.configurations.create("xlintToolClasspath")
+            return NullAwayGradleSupport(target, targetExtension, toolClasspath).apply { configure() }
+        }
+
+        assertTrue(
+            baseStub.canonicalFile in supportFor(app).stubJars().map { it.canonicalFile },
+            "app should see base stub through bridge",
+        )
+        assertTrue(
+            baseStub.canonicalFile !in supportFor(isolated).stubJars().map { it.canonicalFile },
+            "unrelated sibling must not inherit base stub",
+        )
+    }
 }

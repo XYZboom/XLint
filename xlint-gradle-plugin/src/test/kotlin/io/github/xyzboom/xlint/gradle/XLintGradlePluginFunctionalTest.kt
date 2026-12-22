@@ -132,6 +132,90 @@ class XLintGradlePluginFunctionalTest {
     }
 
     @Test
+    fun xlintCheckHandlesSmallMultiModuleProject() {
+        File(projectDir, "settings.gradle").writeText(
+            """
+            rootProject.name = 'xlint-multi-module-sample'
+            include ':lib', ':app'
+            """.trimIndent()
+        )
+        val repoDir = publishRunnerRepo(projectDir)
+        File(projectDir, "build.gradle").writeText(
+            """
+            plugins {
+                id 'java'
+                id 'io.github.xyzboom.xlint'
+            }
+
+            repositories {
+                maven { url = uri('${repoDir.absolutePath.replace("\\", "/")}') }
+            }
+
+            subprojects {
+                apply plugin: 'java'
+            }
+
+            xlint {
+                confidenceLevel.set('EXTREMELY_LOW')
+                report {
+                    json.set(true)
+                }
+            }
+            """.trimIndent()
+        )
+        File(projectDir, "lib/src/main/java/lib/Lib.java").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                package lib;
+
+                public class Lib {
+                    public String getName() {
+                        return "fixture";
+                    }
+                }
+                """.trimIndent()
+            )
+        }
+        File(projectDir, "app/build.gradle").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                dependencies {
+                    implementation project(':lib')
+                }
+                """.trimIndent()
+            )
+        }
+        File(projectDir, "app/src/main/kotlin/Usage.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                import lib.Lib
+
+                fun readName(lib: Lib): String = lib.name!!
+                """.trimIndent()
+            )
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments("xlintCheck", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":xlintCheck")?.outcome)
+        assertTrue(
+            result.output.contains("Non-Null Assertion On Platform Type") ||
+                result.output.contains("Missing Nullability Annotation On Java"),
+            "multi-module sources should be analyzed; output:\n${result.output}",
+        )
+        val runConfig = File(projectDir, "build/xlint/xlint-run.json").readText()
+        assertTrue(runConfig.contains("lib/src/main/java"), "lib Java source dir should be analyzed")
+        assertTrue(runConfig.contains("app/src/main/kotlin"), "app Kotlin source dir should be analyzed")
+    }
+
+    @Test
     fun xlintCheckSupportsAndroidSourceSets() {
         File(projectDir, "settings.gradle").writeText(
             """

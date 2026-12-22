@@ -279,7 +279,7 @@ The Gradle plugin registers these tasks:
   compiled Java classes. Original project sources and build files are never written to.
 - `nullAwayStub`: repackages those annotated compiled classes into an annotated stub JAR
   (`nullAwayAnnotator.stubFile`, default `build/nullaway-annotator/stub.jar`).
-- `nullAwayLibraryModels`: converts JSpecify JDK models and NullAway curated library models
+- `nullAwayLibraryModels`: converts JSpecify JDK models and NullAway library models/SDK annotations
   directly into an annotated stub JAR (`nullAwayAnnotator.libraryModelsStubFile`, default
   `build/nullaway-annotator/library-models-stub.jar`).
 - `nullAwayDependencySources`: analyzes open-source dependency source JARs with NullAwayAnnotator

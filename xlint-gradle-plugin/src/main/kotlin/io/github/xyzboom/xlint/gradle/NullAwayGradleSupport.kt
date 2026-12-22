@@ -25,6 +25,27 @@ internal class NullAwayGradleSupport(
     private var libraryModelsTask: TaskProvider<NullAwayLibraryModelsTask>? = null
     private var sourceStubTask: TaskProvider<NullAwayStubTask>? = null
     private var dependencySourceTask: TaskProvider<NullAwayDependencySourcesTask>? = null
+
+    private data class DependencyState(
+        val upstream: MutableMap<Project, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
+        val direct: MutableMap<Project, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
+        val javaSources: MutableMap<Project, Boolean> = java.util.concurrent.ConcurrentHashMap(),
+    )
+
+    /**
+     * Dependency graph inspection touches every project's configurations. Share
+     * the memoized graph across all XLint project extensions in this Gradle
+     * build so a multi-module repository pays for each project at most once
+     * instead of once per consumer module.
+     */
+    private fun dependencyState(): DependencyState {
+        val extra = project.rootProject.extensions.extraProperties
+        val key = "io.github.xyzboom.xlint.dependencyState"
+        synchronized(extra) {
+            val existing = if (extra.has(key)) extra.get(key) as? DependencyState else null
+            return existing ?: DependencyState().also { extra.set(key, it) }
+        }
+    }
     override fun configure() {
         annotatorExtension.outputDir.convention(
             project.layout.buildDirectory.dir("nullaway-annotator")
@@ -169,6 +190,13 @@ internal class NullAwayGradleSupport(
                 task.kotlinSkeletonJar.set(annotatorExtension.kotlinSkeletonJar)
                 task.generatedSourceFiles.from(project.provider {
                     collectMainJavaCompileSourceFiles(
+                        project,
+                        extension.sourceSet.get(),
+                        extension.variant.orNull,
+                    )
+                })
+                task.generatedJarFiles.from(project.provider {
+                    collectMainJavaCompileGeneratedJarFiles(
                         project,
                         extension.sourceSet.get(),
                         extension.variant.orNull,
@@ -399,6 +427,8 @@ internal class NullAwayGradleSupport(
     }
 
     private fun upstreamProjectDependencies(): List<Project> {
+        val state = dependencyState()
+        state.upstream[project]?.let { return it }
         val result = LinkedHashSet<Project>()
         val visited = HashSet<Project>()
         val queue = ArrayDeque<Project>()
@@ -413,10 +443,14 @@ internal class NullAwayGradleSupport(
             }
         }
         result.remove(project)
-        return result.filter(::hasJavaSources).sortedBy { it.path }
+        val resolved = result.filter(::hasJavaSources).sortedBy { it.path }
+        state.upstream[project] = resolved
+        return resolved
     }
 
     private fun directProjectDependencies(target: Project): List<Project> {
+        val state = dependencyState()
+        state.direct[target]?.let { return it }
         val configurations = LinkedHashSet<Configuration>()
         val targetExtension = target.extensions.findByType(XLintExtension::class.java)
         val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
@@ -440,6 +474,9 @@ internal class NullAwayGradleSupport(
                     .forEach(configurations::add)
             }
         }
+        if (configurations.isEmpty()) {
+            configurations.addAll(target.configurations.filter { it.isCanBeResolved })
+        }
         val result = LinkedHashSet<Project>()
         for (configuration in configurations) {
             if (!configuration.isCanBeResolved) continue
@@ -453,7 +490,9 @@ internal class NullAwayGradleSupport(
                 // Non-resolvable/incomplete configurations are irrelevant here.
             }
         }
-        return result.toList()
+        val resolved = result.toList()
+        dependencyState().direct[target] = resolved
+        return resolved
     }
 
     /**
@@ -464,6 +503,8 @@ internal class NullAwayGradleSupport(
      * stub JAR.
      */
     private fun hasJavaSources(target: Project): Boolean {
+        val state = dependencyState()
+        state.javaSources[target]?.let { return it }
         val targetExtension = target.extensions.findByType(XLintExtension::class.java)
         val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
         val variantName = if (target == project) {
@@ -476,9 +517,11 @@ internal class NullAwayGradleSupport(
         } catch (_: Throwable) {
             emptyList()
         }
-        return selected.any { task ->
+        val hasJava = selected.any { task ->
             task.source.files.any { it.isFile && it.extension == "java" }
         }
+        state.javaSources[target] = hasJava
+        return hasJava
     }
 
     private fun upstreamProjectStubFiles(): List<File> {
