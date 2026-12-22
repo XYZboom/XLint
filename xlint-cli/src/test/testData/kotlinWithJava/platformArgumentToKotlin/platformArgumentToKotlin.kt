@@ -22,6 +22,8 @@ class KotlinApi {
 // 1: PlatformArgumentPassedToNonNullKotlinParamIssue
 //   affectedFiles:
 //     - JavaCaller.java
+//   anchor: {"language":"kotlin","owner":"platformArgumentToKotlin.KotlinApi","kind":"method","name":"nonNull","descriptor":"(String):Unit"}
+//   anchorRole: parameter
 //   content: platformValue
 //   kotlinFunctionName: nonNull
 //   parameterIndex: 0

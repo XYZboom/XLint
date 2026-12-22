@@ -52,6 +52,8 @@ class Sub : JavaBase() {
 // 3: KotlinInheritJavaNullabilityInconsistencyIssue
 //   affectedFiles:
 //     - kotlin/Sub.kt
+//   anchor: {"language":"java","owner":"inherit.java.JavaBase","kind":"method","name":"platformBoth","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"}
+//   anchorRole: parameter
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
 //   parameterIndex: 0
@@ -60,6 +62,8 @@ class Sub : JavaBase() {
 // 4: KotlinInheritJavaNullabilityInconsistencyIssue
 //   affectedFiles:
 //     - kotlin/Sub.kt
+//   anchor: {"language":"java","owner":"inherit.java.JavaBase","kind":"method","name":"platformBoth","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"}
+//   anchorRole: parameter
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
 //   parameterIndex: 1
@@ -68,6 +72,8 @@ class Sub : JavaBase() {
 // 5: KotlinInheritJavaNullabilityInconsistencyIssue
 //   affectedFiles:
 //     - kotlin/Sub.kt
+//   anchor: {"language":"java","owner":"inherit.java.JavaBase","kind":"method","name":"platformBoth","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"}
+//   anchorRole: return
 //   classFqName: inherit.kotlin.Sub
 //   functionName: platformBoth
 //   returnTypeInconsistent: true

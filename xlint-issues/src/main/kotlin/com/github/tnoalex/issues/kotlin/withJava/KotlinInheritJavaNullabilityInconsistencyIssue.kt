@@ -3,6 +3,7 @@ package com.github.tnoalex.issues.kotlin.withJava
 import com.github.tnoalex.AnalysisHierarchyEnum
 import com.github.tnoalex.issues.ConfidenceLevel
 import com.github.tnoalex.issues.Issue
+import com.github.tnoalex.issues.IssueAnchor
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.XLintIssueBundle
 
@@ -13,6 +14,10 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
     startPosition: Pair<Int, Int>,
     val parameterIndex: Int?,
     val returnTypeInconsistent: Boolean,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) {
+        if (returnTypeInconsistent) "return" else "parameter"
+    } else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.KotlinInheritJavaNullabilityInconsistencyIssue"),
     Severity.CODE_SMELL,
@@ -20,7 +25,9 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
     null,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

@@ -11,7 +11,9 @@ class UncertainNullablePlatformExpressionUsageIssue(
     val expectType: String,
     val actualType: String,
     val smartCastedActualType: String,
-    confidenceLevel: ConfidenceLevel = normal
+    confidenceLevel: ConfidenceLevel = normal,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) "expression" else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.UncertainNullablePlatformExpressionUsageIssue"),
     Severity.POSSIBLE_BUG,
@@ -19,7 +21,9 @@ class UncertainNullablePlatformExpressionUsageIssue(
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
     content,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     companion object {
         @JvmStatic

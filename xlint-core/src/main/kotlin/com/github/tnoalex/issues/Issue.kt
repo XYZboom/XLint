@@ -20,6 +20,14 @@ abstract class Issue(
     val content: String? = null,
     @UnpackIgnore
     val startPosition: Pair<Int, Int>? = null,
+    /**
+     * Coarse declaration-level anchor for this diagnostic. Kept out of
+     * equality/hashCode so existing deduplication semantics are unchanged.
+     */
+    @UnpackIgnore
+    val anchor: IssueAnchor? = null,
+    @UnpackIgnore
+    val anchorRole: String? = null,
 ) : Formatable {
     @UnpackIgnore
     val startLine: Int get() = startPosition?.first ?: 0
@@ -32,7 +40,7 @@ abstract class Issue(
         rawMap["issueName"] = issueName
         rawMap["severity"] = severity.describe
         rawMap.putAll(unpackingIssue())
-        rawMap["affectedFiles"] = affectedFiles.map { relativePath(spec.srcPathPrefix, it) }
+        rawMap["affectedFiles"] = affectedFiles.sorted().map { relativePath(spec.srcPathPrefix, it) }
         if (spec.resultFormat == FormatterTypeEnum.JSON ||
             spec.resultFormat == FormatterTypeEnum.HTML ||
             spec.resultFormat == FormatterTypeEnum.TEXT

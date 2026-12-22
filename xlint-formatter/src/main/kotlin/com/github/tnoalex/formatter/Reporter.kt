@@ -39,8 +39,15 @@ class Reporter(private val formatterSpec: FormatterSpec, private val context: IC
             issueStatistics[k] = v.size
         }
         statistics["IssueStatistics"] = issueStatistics
+        val anchorCount = context.issues.count { it.anchor != null }
+        statistics["AnchorStatistics"] = hashMapOf(
+            "AnchorCount" to context.issues.mapNotNull { it.anchor?.stableKey }.distinct().size,
+            "AnchoredIssueCount" to anchorCount,
+            "UnanchoredIssueCount" to context.issues.size - anchorCount,
+        )
         summary["Statistics"] = statistics
         summary["Issues"] = issues
+        summary["AnchorGroups"] = AnchorGrouping.group(context.issues, formatterSpec)
         return summary
     }
 

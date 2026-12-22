@@ -15,5 +15,11 @@ fun Issue.unpackingIssue(): LinkedHashMap<String, Any> {
         propertyMap["startLine"] = it.first
         propertyMap["startColumn"] = it.second
     }
+    anchor?.let {
+        propertyMap["anchor"] = it.toReportMap()
+    }
+    anchorRole?.let {
+        propertyMap["anchorRole"] = it
+    }
     return propertyMap
 }
