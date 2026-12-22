@@ -26,11 +26,28 @@ internal class NullAwayGradleSupport(
     private var sourceStubTask: TaskProvider<NullAwayStubTask>? = null
     private var dependencySourceTask: TaskProvider<NullAwayDependencySourcesTask>? = null
 
-    private data class DependencyState(
-        val upstream: MutableMap<Project, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
-        val direct: MutableMap<Project, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
-        val javaSources: MutableMap<Project, Boolean> = java.util.concurrent.ConcurrentHashMap(),
+    private data class DependencyKey(
+        val project: Project,
+        val sourceSetName: String,
+        val variantName: String?,
     )
+
+    private data class DependencyState(
+        val upstream: MutableMap<DependencyKey, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
+        val direct: MutableMap<DependencyKey, List<Project>> = java.util.concurrent.ConcurrentHashMap(),
+        val javaSources: MutableMap<DependencyKey, Boolean> = java.util.concurrent.ConcurrentHashMap(),
+    )
+
+    private fun dependencyKey(target: Project): DependencyKey {
+        val targetExtension = target.extensions.findByType(XLintExtension::class.java)
+        val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
+        val variantName = if (target == project) {
+            extension.variant.orNull
+        } else {
+            targetExtension?.variant?.orNull
+        }
+        return DependencyKey(target, sourceSetName, variantName)
+    }
 
     /**
      * Dependency graph inspection touches every project's configurations. Share
@@ -428,7 +445,8 @@ internal class NullAwayGradleSupport(
 
     private fun upstreamProjectDependencies(): List<Project> {
         val state = dependencyState()
-        state.upstream[project]?.let { return it }
+        val key = dependencyKey(project)
+        state.upstream[key]?.let { return it }
         val result = LinkedHashSet<Project>()
         val visited = HashSet<Project>()
         val queue = ArrayDeque<Project>()
@@ -444,21 +462,17 @@ internal class NullAwayGradleSupport(
         }
         result.remove(project)
         val resolved = result.filter(::hasJavaSources).sortedBy { it.path }
-        state.upstream[project] = resolved
+        state.upstream[key] = resolved
         return resolved
     }
 
     private fun directProjectDependencies(target: Project): List<Project> {
         val state = dependencyState()
-        state.direct[target]?.let { return it }
+        val key = dependencyKey(target)
+        state.direct[key]?.let { return it }
         val configurations = LinkedHashSet<Configuration>()
-        val targetExtension = target.extensions.findByType(XLintExtension::class.java)
-        val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
-        val variantName = if (target == project) {
-            extension.variant.orNull
-        } else {
-            targetExtension?.variant?.orNull
-        }
+        val sourceSetName = key.sourceSetName
+        val variantName = key.variantName
         if (AndroidSourceSetSupport.isAndroidProject(target)) {
             configurations.addAll(
                 AndroidSourceSetSupport.analysisConfigurations(target, variantName)
@@ -475,7 +489,7 @@ internal class NullAwayGradleSupport(
             }
         }
         if (configurations.isEmpty()) {
-            configurations.addAll(target.configurations.filter { it.isCanBeResolved })
+            configurations.addAll(fallbackDependencyConfigurations(target, sourceSetName))
         }
         val result = LinkedHashSet<Project>()
         for (configuration in configurations) {
@@ -491,8 +505,55 @@ internal class NullAwayGradleSupport(
             }
         }
         val resolved = result.toList()
-        dependencyState().direct[target] = resolved
+        state.direct[key] = resolved
         return resolved
+    }
+
+    /**
+     * Modules without a Java SourceSetContainer still expose dependency
+     * configurations. Only the main compile/runtime classpaths are relevant;
+     * test/tooling configurations must not leak their project dependencies
+     * into the upstream stub closure.
+     */
+    private fun fallbackDependencyConfigurations(
+        target: Project,
+        sourceSetName: String,
+    ): List<Configuration> {
+        val sourceSetSpecific = listOf(
+            "${sourceSetName}CompileClasspath",
+            "${sourceSetName}RuntimeClasspath",
+        ).mapNotNull { target.configurations.findByName(it) }
+            .filter { it.isCanBeResolved }
+        if (sourceSetSpecific.isNotEmpty()) return sourceSetSpecific
+        val standard = listOf("compileClasspath", "runtimeClasspath")
+            .mapNotNull { target.configurations.findByName(it) }
+            .filter { it.isCanBeResolved }
+        if (standard.isNotEmpty()) return standard
+        return target.configurations.filter { configuration ->
+            configuration.isCanBeResolved &&
+                isMainDependencyConfiguration(configuration.name)
+        }
+    }
+
+    private fun isMainDependencyConfiguration(name: String): Boolean {
+        val lower = name.lowercase()
+        if (
+            lower.contains("test") ||
+            lower.contains("tool") ||
+            lower.contains("processor") ||
+            lower.contains("lint") ||
+            lower.contains("detekt") ||
+            lower.contains("ktlint") ||
+            lower.contains("checker") ||
+            lower.contains("jacoco") ||
+            lower.contains("xlint")
+        ) {
+            return false
+        }
+        return lower == "compileclasspath" ||
+            lower == "runtimeclasspath" ||
+            lower.endsWith("compileclasspath") ||
+            lower.endsWith("runtimeclasspath")
     }
 
     /**
@@ -504,23 +565,24 @@ internal class NullAwayGradleSupport(
      */
     private fun hasJavaSources(target: Project): Boolean {
         val state = dependencyState()
-        state.javaSources[target]?.let { return it }
-        val targetExtension = target.extensions.findByType(XLintExtension::class.java)
-        val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
-        val variantName = if (target == project) {
-            extension.variant.orNull
-        } else {
-            targetExtension?.variant?.orNull
-        }
+        val key = dependencyKey(target)
+        state.javaSources[key]?.let { return it }
         val selected = try {
-            selectJavaCompileTasks(target, sourceSetName, variantName)
-        } catch (_: Throwable) {
-            emptyList()
+            selectJavaCompileTasks(target, key.sourceSetName, key.variantName)
+        } catch (t: Throwable) {
+            project.logger.warn(
+                "XLint: unable to inspect Java compile tasks for ${target.path}: ${t.message}"
+            )
+            return false
         }
-        val hasJava = selected.any { task ->
+        val hasExistingJava = selected.any { task ->
             task.source.files.any { it.isFile && it.extension == "java" }
         }
-        state.javaSources[target] = hasJava
+        val sourceSets = target.extensions.findByType(SourceSetContainer::class.java)
+        val sourceSet = sourceSets?.findByName(key.sourceSetName)
+        val hasJavaSourceRoot = sourceSet?.java?.srcDirs?.any { it.isDirectory } == true
+        val hasJava = hasExistingJava || (selected.isNotEmpty() && hasJavaSourceRoot)
+        state.javaSources[key] = hasJava
         return hasJava
     }
 
