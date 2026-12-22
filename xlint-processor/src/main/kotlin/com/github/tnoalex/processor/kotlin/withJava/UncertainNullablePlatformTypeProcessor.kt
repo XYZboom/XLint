@@ -302,17 +302,34 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             return parent.operationToken == KtTokens.ELVIS && parent.left == operand
         }
 
-        private fun KaSession.anchorOfExpression(expression: KtExpression): IssueAnchor? {
+        private fun KaSession.anchorOfExpression(expression: KtExpression, depth: Int = 0): IssueAnchor? {
+            if (depth > 4) return null
+            when (expression) {
+                is KtParenthesizedExpression -> expression.expression?.let {
+                    return anchorOfExpression(it, depth + 1)
+                }
+                is KtBinaryExpression -> if (expression.operationToken == KtTokens.ELVIS) {
+                    expression.left?.let { anchorOfExpression(it, depth + 1) }?.let { return it }
+                    expression.right?.let { anchorOfExpression(it, depth + 1) }?.let { return it }
+                }
+            }
             val target = when (expression) {
                 is KtQualifiedExpression -> expression.selectorExpression ?: expression
                 else -> expression
             }
             val callInfo = target.resolveToCall()
             if (callInfo is KaSuccessCallInfo) {
-                return when (val call = callInfo.call) {
-                    is KaFunctionCall<*> -> issueAnchorOf(call.symbol)
-                    is KaVariableAccessCall -> issueAnchorOf(call.symbol)
-                    else -> null
+                when (val call = callInfo.call) {
+                    is KaFunctionCall<*> -> issueAnchorOf(call.symbol)?.let { return it }
+                    is KaVariableAccessCall -> {
+                        val symbol = call.symbol
+                        val psi = symbol.psi ?: symbol.realPsi
+                        if (psi is KtProperty && psi.isLocal) {
+                            psi.initializer?.let { anchorOfExpression(it, depth + 1) }?.let { return it }
+                        }
+                        issueAnchorOf(symbol)?.let { return it }
+                    }
+                    else -> {}
                 }
             }
             for (reference in target.referenceExpressionSelfOrInChildren()) {
