@@ -249,7 +249,8 @@ internal fun collectMainJavaCompileGeneratedJarFiles(
         .flatMap { task -> task.classpath.files }
         .filter { file ->
             file.isFile &&
-                (file.extension == "jar" || file.extension == "zip") &&
+                (file.extension.equals("jar", ignoreCase = true) ||
+                    file.extension.equals("zip", ignoreCase = true)) &&
                 file.toPath().toAbsolutePath().normalize().startsWith(root)
         }
         .distinctBy { it.absolutePath }
