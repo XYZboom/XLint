@@ -10,8 +10,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 class NullAwaySourceCacheTest {
     @TempDir
@@ -115,45 +113,21 @@ class NullAwaySourceCacheTest {
     }
 
     @Test
-    fun `stub converter fingerprint ignores unrelated tool classpath entries and paths`() {
-        val firstDir = Files.createDirectories(tempDir.resolve("first"))
-        val secondDir = Files.createDirectories(tempDir.resolve("second-with-longer-name"))
-        val converterEntry = "com/github/tnoalex/runner/NullAwayAnnotatorStubConverter.class"
-        val nestedEntry = "com/github/tnoalex/runner/NullAwayAnnotatorStubConverter\$Fact.class"
-        val firstJar = firstDir.resolve("xlint-runner.jar")
-        jar(firstJar, mapOf(converterEntry to "converter-v1", nestedEntry to "fact-v1"))
-        val secondJar = secondDir.resolve("xlint-runner-with-extra-entries.jar")
-        jar(
-            secondJar,
-            mapOf(
-                converterEntry to "converter-v1",
-                nestedEntry to "fact-v1",
-                "io/github/xyzboom/xlint/analysis/JavaSymbolsKt.class" to "analysis-code-changed",
-                "extra/Unrelated.class" to "unrelated",
-            ),
-        )
-        val firstFingerprint = NullAwayStubConverterFingerprint.compute(listOf(firstJar.toFile()))
-        assertEquals(firstFingerprint, NullAwayStubConverterFingerprint.compute(listOf(secondJar.toFile())))
-        val changedJar = firstDir.resolve("xlint-runner-changed.jar")
-        jar(changedJar, mapOf(converterEntry to "converter-v2", nestedEntry to "fact-v1"))
-        assertNotEquals(firstFingerprint, NullAwayStubConverterFingerprint.compute(listOf(changedJar.toFile())))
+    fun `fingerprint changes when the NullAway version changes`() {
+        val updated = NullAwaySourceCacheFingerprint(
+            cacheFormatVersion = "stub-1",
+            nullAwayVersion = "nullaway-next",
+            annotatorVersion = "annotator",
+            errorProneVersion = "errorprone",
+            jdkVersion = "17",
+            configFingerprint = "cfg",
+        ).canonicalString()
+        assertNotEquals(fingerprint, updated)
     }
 
     @Test
     fun `fingerprint canonical string has six ordered fields`() {
         assertEquals("stub-1\u0000nullaway\u0000annotator\u0000errorprone\u000017\u0000cfg", fingerprint)
-    }
-
-    private fun jar(path: Path, entries: Map<String, String>) {
-        ZipOutputStream(Files.newOutputStream(path)).use { out ->
-            for ((name, content) in entries) {
-                val entry = ZipEntry(name)
-                entry.time = 0L
-                out.putNextEntry(entry)
-                out.write(content.toByteArray())
-                out.closeEntry()
-            }
-        }
     }
 
     private fun git(arguments: List<String>, dir: Path): String {

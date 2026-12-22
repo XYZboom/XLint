@@ -8,8 +8,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.TreeMap
-import java.util.zip.ZipFile
 
 /**
  * Persistent cache for NullAwayAnnotator annotated stub JARs stored under
@@ -219,7 +217,6 @@ internal object NullAwaySourceCacheFingerprints {
         extension: XLintNullAwayAnnotatorExtension,
         projectPathFromRoot: String,
         annotatorClasspath: Collection<java.io.File>,
-        toolClasspath: Collection<java.io.File>,
     ): String {
         val classpath = annotatorClasspath
             .map { it.name to NullAwaySourceCache.sha256Hex(it) }
@@ -234,73 +231,20 @@ internal object NullAwaySourceCacheFingerprints {
             extension.suppressRemainingAnnotation.get(),
             extension.languageLevel.get(),
             projectPathFromRoot.trim(),
+            extension.nullAwayVersion.get(),
+            extension.errorProneVersion.get(),
+            extension.errorPronePluginVersion.get(),
+            extension.jsr305Version.get(),
             classpath,
-            if (extension.useCache.get()) {
-                NullAwayStubConverterFingerprint.compute(toolClasspath)
-            } else {
-                "cache-disabled"
-            },
         ).joinToString("\u0000")
         return NullAwaySourceCacheFingerprint(
             cacheFormatVersion = "stub-1",
-            nullAwayVersion = "target-build-configured",
+            nullAwayVersion = extension.nullAwayVersion.get(),
             annotatorVersion = extension.version.get(),
-            errorProneVersion = "target-build-configured",
+            errorProneVersion = extension.errorProneVersion.get(),
             jdkVersion = System.getProperty("java.version") ?: "unknown",
             configFingerprint = NullAwaySourceCache.sha256Hex(config),
         ).canonicalString()
-    }
-}
-
-/**
- * Fingerprints the runner package implementation on the tool classpath.
- * XLint analysis code outside that package is a consumer of these snapshots
- * and must not invalidate them; changes anywhere inside the runner package
- * conservatively invalidate cached stubs.
- */
-internal object NullAwayStubConverterFingerprint {
-    private const val CONVERTER_PACKAGE_PREFIX = "com/github/tnoalex/runner/"
-
-    fun compute(toolClasspath: Collection<java.io.File>): String {
-        val entries = TreeMap<String, ByteArray>()
-        for (file in toolClasspath) {
-            if (file.isFile && file.name.endsWith(".jar")) {
-                ZipFile(file).use { zip ->
-                    val zipEntries = zip.entries()
-                    while (zipEntries.hasMoreElements()) {
-                        val entry = zipEntries.nextElement()
-                        if (entry.isDirectory || !isConverterClass(entry.name)) continue
-                        entries.putIfAbsent(entry.name, zip.getInputStream(entry).use { it.readBytes() })
-                    }
-                }
-            } else if (file.isDirectory) {
-                val root = file.toPath()
-                java.nio.file.Files.walk(root).use { stream ->
-                    stream.filter { java.nio.file.Files.isRegularFile(it) }.forEach { path ->
-                        val entryName = root.relativize(path).toString().replace(java.io.File.separatorChar, '/')
-                        if (isConverterClass(entryName)) {
-                            entries.putIfAbsent(entryName, java.nio.file.Files.readAllBytes(path))
-                        }
-                    }
-                }
-            }
-        }
-        check(entries.isNotEmpty()) {
-            "No NullAway stub converter classes found in tool classpath: " +
-                toolClasspath.joinToString { it.absolutePath }
-        }
-        val digest = MessageDigest.getInstance("SHA-256")
-        for ((name, bytes) in entries) {
-            digest.update(name.toByteArray(StandardCharsets.UTF_8))
-            digest.update(0)
-            digest.update(bytes)
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private fun isConverterClass(entryName: String): Boolean {
-        if (!entryName.endsWith(".class")) return false
-        return entryName.startsWith(CONVERTER_PACKAGE_PREFIX)
     }
 }
 

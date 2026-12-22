@@ -1,5 +1,6 @@
 package com.github.tnoalex.runner
 
+import com.github.tnoalex.XLintCoreBundle
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -12,7 +13,18 @@ import java.security.MessageDigest
  * paths or mtimes - so editing one Kotlin source invalidates only that input.
  */
 object AnalysisCache {
-    const val VERSION = "kaa-analysis-2"
+    const val VERSION = "kaa-analysis-3"
+
+    /**
+     * Build identity of the XLint tool producing the final report. The outer
+     * report cache must be invalidated when XLint changes; lower-level stub
+     * caches deliberately do not include this fingerprint.
+     */
+    fun currentBuildFingerprint(): String = runCatching {
+        val version = XLintCoreBundle.message("meta.XLintVersion")
+        val buildTime = XLintCoreBundle.message("meta.XLintBuildTime")
+        "$version|$buildTime"
+    }.getOrDefault("unknown|unknown")
 
     fun key(
         config: XLintRunConfig,
@@ -20,8 +32,10 @@ object AnalysisCache {
         rawClasspath: List<Path>,
         stubJars: List<Path>,
         result: StubClasspathBuilder.Result,
+        xlintBuildFingerprint: String = currentBuildFingerprint(),
     ): String = buildString {
         append(VERSION).append('\n')
+        append("xlintBuild=").append(xlintBuildFingerprint).append('\n')
         append("majorLang=").append(config.majorLang).append('\n')
         append("withLang=").append(config.withLang.orEmpty()).append('\n')
         append("languageVersion=").append(config.languageVersion).append('\n')

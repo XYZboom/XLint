@@ -129,11 +129,6 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             return
         }
         val cache = NullAwaySourceCache(cacheDir.get().asFile.toPath())
-        val converterFingerprint = if (useCache.get()) {
-            NullAwayStubConverterFingerprint.compute(toolClasspath.files)
-        } else {
-            "cache-disabled"
-        }
         val jarFile = NullAwayAnnotatorRunner.resolveAnnotatorJar(annotatorClasspath.files)
         val classpaths = if (dependencyClasspaths.isPresent) dependencyClasspaths.get() else emptyMap()
         for ((coordinate, sourceJar) in entries) {
@@ -144,7 +139,7 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
                 .filter { it.isFile && it.extension == "jar" }
                 .sortedBy { it.absolutePath }
             val identity = mavenIdentity(coordinate, sourceJar)
-            val fingerprint = fingerprint(coordinate, compileFiles, converterFingerprint)
+            val fingerprint = fingerprint(coordinate, compileFiles)
             val target = File(outputRoot, safeName(coordinate) + ".jar")
             if (useCache.get()) {
                 val cached = cache.lookup(identity, fingerprint)
@@ -379,7 +374,6 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
     private fun fingerprint(
         coordinate: String,
         compileFiles: List<File>,
-        converterFingerprint: String,
     ): String {
         val config = listOf(
             coordinate,
@@ -398,7 +392,6 @@ abstract class NullAwayDependencySourcesTask : DefaultTask() {
             compileFiles.joinToString("\u0000") {
                 "${it.name}:${NullAwaySourceCache.sha256Hex(it)}"
             },
-            converterFingerprint,
         ).joinToString("\u0000")
         return NullAwaySourceCacheFingerprint(
             cacheFormatVersion = "stub-1",
