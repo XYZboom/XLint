@@ -43,6 +43,22 @@ class AnalysisCacheTest {
     }
 
     @Test
+    fun `key changes when the XLint build fingerprint changes`() {
+        val source = Files.createDirectories(tempDir.resolve("src"))
+        Files.writeString(source.resolve("Main.kt"), "fun main() = 1\n")
+        val base = config(tempDir.resolve("out"))
+        val first = AnalysisCache.key(
+            base, listOf(source), emptyList(), emptyList(), result(),
+            xlintBuildFingerprint = "1.0-SNAPSHOT|build-a",
+        )
+        val second = AnalysisCache.key(
+            base, listOf(source), emptyList(), emptyList(), result(),
+            xlintBuildFingerprint = "1.0-SNAPSHOT|build-b",
+        )
+        assertNotEquals(first, second)
+    }
+
+    @Test
     fun `cold and warm runs restore identical result files`() {
         val source = Files.createDirectories(tempDir.resolve("src"))
         Files.writeString(source.resolve("Main.kt"), "fun main() = 1\n")

@@ -150,7 +150,6 @@ internal class NullAwayGradleSupport(
                 extension = annotatorExtension,
                 projectPathFromRoot = relativePathFromRoot,
                 annotatorClasspath = nullAwayAnnotatorClasspath.files,
-                toolClasspath = xlintToolClasspath.files,
             )
         }
 
