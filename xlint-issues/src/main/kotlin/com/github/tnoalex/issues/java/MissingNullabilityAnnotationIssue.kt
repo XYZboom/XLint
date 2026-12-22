@@ -4,6 +4,7 @@ import com.github.tnoalex.AnalysisHierarchyEnum
 import com.github.tnoalex.issues.ConfidenceLevel
 import com.github.tnoalex.issues.XLintIssueBundle
 import com.github.tnoalex.issues.Issue
+import com.github.tnoalex.issues.IssueAnchor
 import com.github.tnoalex.issues.Severity
 
 class MissingNullabilityAnnotationIssue(
@@ -14,6 +15,8 @@ class MissingNullabilityAnnotationIssue(
     val target: String,
     val parameterIndex: Int? = null,
     val parameterName: String? = null,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) target else null,
 ): Issue(
     XLintIssueBundle.message("issue.name.MissingNullabilityAnnotation"),
     Severity.SUGGESTION,
@@ -21,7 +24,9 @@ class MissingNullabilityAnnotationIssue(
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
     null,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

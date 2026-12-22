@@ -8,7 +8,9 @@ class PlatformArgumentPassedToNonNullKotlinParamIssue(
     content: String,
     startPosition: Pair<Int, Int>,
     val kotlinFunctionName: String,
-    val parameterIndex: Int
+    val parameterIndex: Int,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) "parameter" else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.PlatformArgumentPassedToNonNullKotlinParamIssue"),
     Severity.CODE_SMELL,
@@ -16,7 +18,9 @@ class PlatformArgumentPassedToNonNullKotlinParamIssue(
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
     content,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     companion object {
         @JvmStatic

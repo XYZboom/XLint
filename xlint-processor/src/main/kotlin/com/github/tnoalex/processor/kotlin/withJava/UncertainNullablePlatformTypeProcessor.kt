@@ -1,6 +1,7 @@
 package com.github.tnoalex.processor.kotlin.withJava
 
 import com.github.tnoalex.issues.ConfidenceLevel
+import com.github.tnoalex.issues.IssueAnchor
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.issues.kotlin.withJava.NullablePassedToPlatformParamIssue
 import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformCallerIssue
@@ -9,13 +10,16 @@ import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformTypeIn
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnNullableTypeIssue
 import com.github.tnoalex.issues.kotlin.withJava.nonnullAssertion.NonNullAssertionOnPlatformTypeIssue
 import com.github.tnoalex.processor.utils.filePath
+import com.github.tnoalex.processor.utils.referenceExpressionSelfOrInChildren
 import com.github.tnoalex.processor.utils.startPosition
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
+import com.intellij.psi.PsiClass
 import com.intellij.psi.impl.source.tree.LeafPsiElement
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.issueAnchorOf
 import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
@@ -27,6 +31,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaSuccessCallInfo
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
@@ -77,6 +82,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 val base = expression.baseExpression ?: return@analyze
                 val type = base.expressionType ?: return@analyze
                 val inferred = nullabilityOf(context, base)
+                val anchor = anchorOfExpression(base)
                 if (inferred == JavaNullability.NONNULL) return@analyze
                 if (inferred == JavaNullability.NULLABLE) {
                     if (context.confidenceLevel <= NonNullAssertionOnNullableTypeIssue.normal) {
@@ -84,7 +90,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnNullableTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startPosition
+                                expression.startPosition,
+                                anchor = anchor
                             )
                         )
                     }
@@ -96,7 +103,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnPlatformTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startPosition
+                                expression.startPosition,
+                                anchor = anchor
                             )
                         )
                     } else if (context.confidenceLevel <= NonNullAssertionOnNullableTypeIssue.normal
@@ -106,7 +114,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             NonNullAssertionOnNullableTypeIssue(
                                 expression.filePath,
                                 expression.text.orEmpty(),
-                                expression.startPosition
+                                expression.startPosition,
+                                anchor = anchor
                             )
                         )
                     }
@@ -141,7 +150,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             expectedType.toString(),
                             leftType.toString(),
                             expectedType.render(position = Variance.INVARIANT),
-                            ConfidenceLevel.LOW
+                            ConfidenceLevel.LOW,
+                            anchor = anchorOfExpression(leftExpr)
                         )
                     )
                 }
@@ -189,7 +199,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                                 targetPsi?.containingFile?.filePath ?: "unknown file",
                                 calleeTarget.name?.toString() ?: "unknown method",
                                 targetLine,
-                                index
+                                index,
+                                anchor = issueAnchorOf(calleeTarget) ?: issueAnchorOf(targetPsi)
                             )
                         )
                     }
@@ -221,7 +232,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             callerExpr.startPosition,
                             callerExpr.smartCastInfo?.smartCastType?.render(position = Variance.INVARIANT)
                                 ?: "no smart cast",
-                            callerExpr.text!!
+                            callerExpr.text!!,
+                            anchor = anchorOfExpression(callerExpr)
                         )
                     )
                 }
@@ -245,18 +257,31 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         is KaFunctionCall<*> -> {
                             val inferred = context.nullabilityOf(call.symbol, Element.Return)
                             if (inferred != JavaNullability.NONNULL) {
-                                reportPlatformExpressionUsage(expression, expectedType, type)
+                                reportPlatformExpressionUsage(
+                                    expression,
+                                    expectedType,
+                                    type,
+                                    issueAnchorOf(call.symbol),
+                                    "return"
+                                )
                             }
                         }
 
                         is KaVariableAccessCall -> {
                             val inferred = context.nullabilityOf(call.symbol)
+                            val anchor = issueAnchorOf(call.symbol)
                             if (inferred != JavaNullability.NONNULL && !isElvisLeftOperand(expression)) {
                                 if (call.symbol is KaSyntheticJavaPropertySymbol || call.symbol is KaJavaFieldSymbol) {
-                                    reportPlatformExpressionUsage(expression, expectedType, type)
+                                    reportPlatformExpressionUsage(
+                                        expression,
+                                        expectedType,
+                                        type,
+                                        anchor,
+                                        "return"
+                                    )
                                 }
                             }
-                            tryReportProperty(call.symbol)
+                            tryReportProperty(call.symbol, anchor)
                         }
 
                         else -> {}
@@ -277,10 +302,52 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             return parent.operationToken == KtTokens.ELVIS && parent.left == operand
         }
 
+        private fun KaSession.anchorOfExpression(expression: KtExpression): IssueAnchor? {
+            val target = when (expression) {
+                is KtQualifiedExpression -> expression.selectorExpression ?: expression
+                else -> expression
+            }
+            val callInfo = target.resolveToCall()
+            if (callInfo is KaSuccessCallInfo) {
+                return when (val call = callInfo.call) {
+                    is KaFunctionCall<*> -> issueAnchorOf(call.symbol)
+                    is KaVariableAccessCall -> issueAnchorOf(call.symbol)
+                    else -> null
+                }
+            }
+            for (reference in target.referenceExpressionSelfOrInChildren()) {
+                val symbol = reference.resolveSymbol() as? KaCallableSymbol ?: continue
+                issueAnchorOf(symbol)?.let { return it }
+            }
+            return anchorOfUnresolvedJavaMember(expression)
+        }
+
+        /**
+         * Fallback for qualified Java member accesses whose K2 call resolution
+         * is unavailable: resolve the selector against the receiver's Java PSI
+         * class so the declaration anchor is still available.
+         */
+        private fun KaSession.anchorOfUnresolvedJavaMember(expression: KtExpression): IssueAnchor? {
+            val qualified = expression as? KtQualifiedExpression ?: return null
+            val selector = qualified.selectorExpression as? KtNameReferenceExpression ?: return null
+            val receiverReference = qualified.receiverExpression
+                .referenceExpressionSelfOrInChildren()
+                .firstOrNull() ?: return null
+            val receiverSymbol = receiverReference.resolveSymbol()
+            val javaClass = receiverSymbol?.psi as? PsiClass ?: return null
+            val name = selector.getReferencedName()
+            val methods = javaClass.findMethodsByName(name, true).filter { !it.isConstructor }
+            methods.singleOrNull()?.let { return issueAnchorOf(it) }
+            methods.firstOrNull { it.parameterList.parametersCount == 0 }?.let { return issueAnchorOf(it) }
+            return javaClass.findFieldByName(name, true)?.let { issueAnchorOf(it) }
+        }
+
         private fun KaSession.reportPlatformExpressionUsage(
             expression: KtExpression,
             expectedType: KaType,
-            actualType: KaType
+            actualType: KaType,
+            anchor: IssueAnchor? = null,
+            role: String = "expression",
         ) {
             val content = if (expression.parent.expectedType != null) {
                 expression.parent.text!!
@@ -295,7 +362,9 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     expectedType.toString(),
                     actualType.toString(),
                     expression.smartCastInfo?.smartCastType?.render(position = Variance.INVARIANT)
-                        ?: "no smart cast"
+                        ?: "no smart cast",
+                    anchor = anchor,
+                    anchorRole = if (anchor != null) role else null
                 )
             )
         }
@@ -306,7 +375,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             super.visitProperty(property)
         }
 
-        private fun KaSession.tryReportProperty(property: KaVariableSymbol) {
+        private fun KaSession.tryReportProperty(property: KaVariableSymbol, explicitAnchor: IssueAnchor? = null) {
             val inferred = context.nullabilityOf(property)
             if (inferred == JavaNullability.NONNULL) return
             // skip libraries
@@ -314,6 +383,11 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             val propertyType = property.returnType
             if (propertyType.isFlexibleRecursive()) {
                 val psi = property.psi
+                val ktProperty = psi as? KtProperty
+                val anchor = ktProperty?.initializer?.let { anchorOfExpression(it) }
+                    ?: ktProperty?.getter?.bodyExpression?.let { anchorOfExpression(it) }
+                    ?: explicitAnchor
+                    ?: issueAnchorOf(property)
                 //found platform type
                 context.reportIssue(
                     UncertainNullablePlatformTypeInPropertyIssue(
@@ -324,7 +398,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                         propertyType.upperBoundIfFlexible().toString(),
                         propertyType.lowerBoundIfFlexible().toString(),
                         property.isTopLevel,
-                        property.isLocal
+                        property.isLocal,
+                        anchor = anchor
                     )
                 )
             }

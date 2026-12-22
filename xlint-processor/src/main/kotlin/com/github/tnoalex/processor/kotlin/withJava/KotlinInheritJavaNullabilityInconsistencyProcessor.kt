@@ -8,6 +8,7 @@ import com.intellij.lang.Language
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.Element
 import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.issueAnchorOf
 import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.analysis.isJavaCallable
 import io.github.xyzboom.xlint.annotations.Processor
@@ -59,6 +60,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             val javaParameters = javaFunction.valueParameters
             if (kotlinParameters.size != javaParameters.size) return
 
+            val anchor = issueAnchorOf(javaFunction) ?: issueAnchorOf(javaFunction.psi)
             val classFqName = function.containingClass()?.fqName?.asString() ?: "anonymous kotlin class"
             val functionName = function.name ?: "anonymous kotlin function"
             for (index in kotlinParameters.indices) {
@@ -78,7 +80,8 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                             functionName,
                             position,
                             index,
-                            false
+                            false,
+                            anchor = anchor
                         )
                     )
                 }
@@ -98,7 +101,8 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                         functionName,
                         position,
                         null,
-                        true
+                        true,
+                        anchor = anchor
                     )
                 )
             }

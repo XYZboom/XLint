@@ -5,6 +5,7 @@ import com.github.tnoalex.formatter.UnpackIgnore
 import com.github.tnoalex.issues.ConfidenceLevel
 import com.github.tnoalex.issues.XLintIssueBundle
 import com.github.tnoalex.issues.Issue
+import com.github.tnoalex.issues.IssueAnchor
 import com.github.tnoalex.issues.Severity
 import com.github.tnoalex.specs.FormatterSpec
 
@@ -19,6 +20,8 @@ class UncertainNullablePlatformTypeInPropertyIssue(
     val isTop: Boolean = false,
     @UnpackIgnore
     val isLocal: Boolean = false,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) "property" else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.UncertainNullablePlatformTypeInPropertyIssue"),
     Severity.CODE_SMELL,
@@ -26,7 +29,9 @@ class UncertainNullablePlatformTypeInPropertyIssue(
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
     content,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

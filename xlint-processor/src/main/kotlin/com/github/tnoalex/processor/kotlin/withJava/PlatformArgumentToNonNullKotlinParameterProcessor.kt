@@ -9,6 +9,7 @@ import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.*
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.analysis.JavaNullability
+import io.github.xyzboom.xlint.analysis.issueAnchorOf
 import io.github.xyzboom.xlint.analysis.nullabilityOf
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
@@ -66,7 +67,8 @@ class PlatformArgumentToNonNullKotlinParameterProcessor : IJavaProcessor {
                         argument.text,
                         argument.startPosition,
                         kotlinFunction.name ?: continue,
-                        paramIndex
+                        paramIndex,
+                        anchor = issueAnchorOf(kotlinFunction)
                     )
                 )
             }

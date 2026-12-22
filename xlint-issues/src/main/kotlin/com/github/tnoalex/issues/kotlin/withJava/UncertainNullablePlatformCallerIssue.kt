@@ -9,7 +9,9 @@ class UncertainNullablePlatformCallerIssue(
     content: String,
     startPosition: Pair<Int, Int>,
     val smartCastedActualType: String,
-    val caller: String
+    val caller: String,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) "receiver" else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.UncertainNullablePlatformCallerIssue"),
     Severity.POSSIBLE_BUG,
@@ -17,7 +19,9 @@ class UncertainNullablePlatformCallerIssue(
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
     content,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     companion object {
         @JvmStatic

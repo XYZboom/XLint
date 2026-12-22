@@ -52,6 +52,8 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - usage.kt
+//   anchor: {"language":"java","owner":"java.net.URI","kind":"method","name":"getScheme","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: uri.scheme
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -60,6 +62,8 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - usage.kt
+//   anchor: {"language":"java","owner":"javaGetterPlatformUsage.GetterBean","kind":"method","name":"getText","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -68,6 +72,8 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - usage.kt
+//   anchor: {"language":"java","owner":"javaGetterPlatformUsage.GetterBean","kind":"method","name":"getText","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -76,6 +82,8 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - usage.kt
+//   anchor: {"language":"java","owner":"javaGetterPlatformUsage.GetterBean","kind":"method","name":"getText","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: bean.text
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -84,6 +92,8 @@ fun safeUses(bean: GetterBean, uri: URI) {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - usage.kt
+//   anchor: {"language":"java","owner":"java.net.URI","kind":"method","name":"getScheme","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: uri.getScheme()
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast

@@ -200,6 +200,8 @@ class UnmarkedExample {
 // 1: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
+//   anchor: {"language":"java","owner":"demo.Example","kind":"constructor","name":"Example","descriptor":"(Ljava/lang/String;I)V"}
+//   anchorRole: parameter
 //   classFqName: demo.Example
 //   functionName: Example
 //   parameterIndex: 0
@@ -209,6 +211,8 @@ class UnmarkedExample {
 // 2: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
+//   anchor: {"language":"java","owner":"demo.Example","kind":"method","name":"twoMissingParams","descriptor":"(Ljava/lang/String;Ljava/util/List;)V"}
+//   anchorRole: parameter
 //   classFqName: demo.Example
 //   functionName: twoMissingParams
 //   parameterIndex: 0
@@ -218,6 +222,8 @@ class UnmarkedExample {
 // 3: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
+//   anchor: {"language":"java","owner":"demo.Example","kind":"method","name":"twoMissingParams","descriptor":"(Ljava/lang/String;Ljava/util/List;)V"}
+//   anchorRole: parameter
 //   classFqName: demo.Example
 //   functionName: twoMissingParams
 //   parameterIndex: 1
@@ -227,6 +233,8 @@ class UnmarkedExample {
 // 4: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
+//   anchor: {"language":"java","owner":"demo.Example","kind":"method","name":"missingReturn","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   classFqName: demo.Example
 //   functionName: missingReturn
 //   startColumn: 12
@@ -275,6 +283,8 @@ class UnmarkedExample {
 // 10: MissingNullabilityAnnotationIssue
 //   affectedFiles:
 //     - demo/Example.java
+//   anchor: {"language":"java","owner":"demo.Example","kind":"field","name":"missingField","descriptor":"Ljava/lang/String;"}
+//   anchorRole: field
 //   classFqName: demo.Example
 //   functionName: missingField
 //   startColumn: 19

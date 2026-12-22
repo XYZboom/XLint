@@ -119,6 +119,8 @@ class KotlinMemberSample {
 // 1: UncertainNullablePlatformTypeInPropertyIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: property
 //   content: val x = JavaLibSample0.funcInJava0()
 //   lowerBound: kotlin/String
 //   propertyName: x
@@ -127,6 +129,8 @@ class KotlinMemberSample {
 // 2: UncertainNullablePlatformCallerIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava1","descriptor":"()LunclearPlatformType/java/JavaMd;"}
+//   anchorRole: receiver
 //   caller: JavaLibSample0.funcInJava1
 //   content: JavaLibSample0.funcInJava1
 //   smartCastedActualType: no smart cast
@@ -135,6 +139,8 @@ class KotlinMemberSample {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaMd","kind":"method","name":"name","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: JavaLibSample0.funcInJava1.name()
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -142,6 +148,8 @@ class KotlinMemberSample {
 // 4: UncertainNullablePlatformTypeInPropertyIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: property
 //   content: private val property0 = JavaLibSample0.funcInJava0()
 //   lowerBound: kotlin/String
 //   propertyName: property0
@@ -150,6 +158,8 @@ class KotlinMemberSample {
 // 5: UncertainNullablePlatformTypeInPropertyIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: property
 //   lowerBound: kotlin/String
 //   propertyName: property1
 //   startColumn: 5
@@ -157,6 +167,8 @@ class KotlinMemberSample {
 // 6: UncertainNullablePlatformTypeInPropertyIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: property
 //   content: val x = JavaLibSample0.funcInJava0()
 //   lowerBound: kotlin/String
 //   propertyName: x
@@ -166,6 +178,8 @@ class KotlinMemberSample {
 //   actualType: kotlin/String!
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: return
 //   content: JavaLibSample0.funcInJava0()
 //   expectType: kotlin/String
 //   smartCastedActualType: no smart cast
@@ -173,11 +187,15 @@ class KotlinMemberSample {
 // 8: NonNullAssertionOnPlatformTypeIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava0","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: base
 //   content: JavaLibSample0.funcInJava0()!!
 //   startColumn: 19
 // 9: UncertainNullablePlatformCallerIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaLibSample0","kind":"method","name":"funcInJava1","descriptor":"()LunclearPlatformType/java/JavaMd;"}
+//   anchorRole: receiver
 //   caller: JavaLibSample0.funcInJava1
 //   content: JavaLibSample0.funcInJava1
 //   smartCastedActualType: no smart cast
@@ -185,6 +203,8 @@ class KotlinMemberSample {
 // 10: UncertainNullablePlatformTypeInPropertyIssue
 //   affectedFiles:
 //     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"java","owner":"unclearPlatformType.java.JavaMd","kind":"method","name":"name","descriptor":"()Ljava/lang/String;"}
+//   anchorRole: property
 //   content: val x = JavaLibSample0.funcInJava1.name()
 //   lowerBound: kotlin/String
 //   propertyName: x

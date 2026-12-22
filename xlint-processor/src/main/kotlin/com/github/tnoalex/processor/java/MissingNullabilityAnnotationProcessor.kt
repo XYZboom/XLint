@@ -19,6 +19,7 @@ import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypes
 import io.github.xyzboom.xlint.XLintContext
+import io.github.xyzboom.xlint.analysis.issueAnchorOf
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
 
@@ -189,7 +190,8 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                                         method.containingClass?.qualifiedName,
                                         method.name,
                                         position,
-                                        "return"
+                                        "return",
+                                        anchor = issueAnchorOf(method)
                                     )
                                 )
                             }
@@ -210,7 +212,8 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                                 position,
                                 "parameter",
                                 index,
-                                parameter.name
+                                parameter.name,
+                                anchor = issueAnchorOf(method)
                             )
                         )
                     }
@@ -227,7 +230,8 @@ class MissingNullabilityAnnotationProcessor: IJavaProcessor {
                             field.containingClass?.qualifiedName,
                             field.name,
                             position,
-                            "field"
+                            "field",
+                            anchor = issueAnchorOf(field)
                         )
                     )
                 }

@@ -10,7 +10,9 @@ class NullablePassedToPlatformParamIssue(
     val calledFunctionFile: String,
     val calledFunctionName: String,
     val calledFunctionStartLine: Int,
-    val parameterIndex: Int
+    val parameterIndex: Int,
+    anchor: IssueAnchor? = null,
+    anchorRole: String? = if (anchor != null) "parameter" else null,
 ) : Issue(
     XLintIssueBundle.message("issue.name.NullablePassedToPlatformParamIssue"),
     Severity.POSSIBLE_BUG,
@@ -18,7 +20,9 @@ class NullablePassedToPlatformParamIssue(
     AnalysisHierarchyEnum.EXPRESSION,
     hashSetOf(affectedFile),
     content,
-    startPosition
+    startPosition,
+    anchor,
+    anchorRole
 ) {
     companion object {
         @JvmStatic
