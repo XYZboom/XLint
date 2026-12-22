@@ -368,7 +368,6 @@ class NullAwayLibraryModelsConverterTest {
             val baseline = NullAwayLibraryModelsConverter.convert(
                 includeJSpecifyJdk = false,
                 includeDefaultLibraryModels = true,
-                includeCuratedModels = false,
                 classLoader = loader,
             )
             val modelFact = baseline.facts.firstOrNull {
@@ -384,7 +383,6 @@ class NullAwayLibraryModelsConverterTest {
             val result = NullAwayLibraryModelsConverter.convert(
                 includeJSpecifyJdk = false,
                 includeDefaultLibraryModels = true,
-                includeCuratedModels = false,
                 classLoader = loader,
             )
             assertFalse(
@@ -486,7 +484,6 @@ class NullAwayLibraryModelsConverterTest {
                 androidJar.absolutePath,
                 "--skip-jspecify-jdk",
                 "--skip-default-library-models",
-                "--skip-curated-models",
             )
         )
         val facts = annotationsInStub(output.toPath(), "android/content/TestContext")
@@ -566,7 +563,6 @@ class NullAwayLibraryModelsConverterTest {
             val result = NullAwayLibraryModelsConverter.convert(
                 includeJSpecifyJdk = false,
                 includeDefaultLibraryModels = false,
-                includeCuratedModels = false,
                 classLoader = loader,
                 androidJars = listOf(androidJar),
             )
@@ -581,61 +577,12 @@ class NullAwayLibraryModelsConverterTest {
     }
 
     @Test
-    fun `curated models cover unannotated hot APIs`() {
+    fun `converter has no bundled hand-written library facts`() {
         val result = NullAwayLibraryModelsConverter.convert(
             includeJSpecifyJdk = false,
             includeDefaultLibraryModels = false,
         )
-        assertEquals(
-            "nonNull",
-            find(result.facts, "java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "return"),
-        )
-        assertEquals(
-            "nonNull",
-            find(
-                result.facts,
-                "android/content/ContextWrapper",
-                "getBaseContext",
-                "()Landroid/content/Context;",
-                "return",
-            ),
-        )
-        assertEquals(
-            "nonNull",
-            find(
-                result.facts,
-                "android/os/Environment",
-                "getExternalStoragePublicDirectory",
-                "(Ljava/lang/String;)Ljava/io/File;",
-                "return",
-            ),
-        )
-        assertEquals(
-            "nullable",
-            find(
-                result.facts,
-                "android/graphics/BitmapFactory",
-                "decodeResource",
-                "(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;",
-                "return",
-            ),
-        )
-    }
-
-    @Test
-    fun `custom curated models stream overrides bundled facts`() {
-        val custom = """
-            java/nio/ByteBuffer	allocateDirect	(I)Ljava/nio/ByteBuffer;	method	return	-	nullable
-        """.trimIndent()
-        val result = NullAwayLibraryModelsConverter.convert(
-            includeJSpecifyJdk = false,
-            includeDefaultLibraryModels = false,
-            curatedModels = custom.byteInputStream(),
-        )
-        assertEquals(
-            "nullable",
-            find(result.facts, "java/nio/ByteBuffer", "allocateDirect", "(I)Ljava/nio/ByteBuffer;", "return"),
-        )
+        assertEquals(emptyList<Fact>(), result.facts)
     }
 
     private fun writeAnnotatedAndroidStub(out: JarOutputStream) {
@@ -747,7 +694,6 @@ class NullAwayLibraryModelsConverterTest {
                 "--jspecify-jdk-astubx",
                 astubxFile.absolutePath,
                 "--skip-default-library-models",
-                "--skip-curated-models",
             )
         )
         assertTrue(output.isFile)

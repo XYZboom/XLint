@@ -48,7 +48,7 @@
         <parameter><name>kotlinStdLibPath</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Explicit kotlin-stdlib JAR.</description></parameter>
         <parameter><name>extendRulePath</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Rule extension file.</description></parameter>
         <parameter><name>stubJars</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Additional annotated stub JARs passed to the shared stub classpath pipeline.</description></parameter>
-        <parameter><name>libraryModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Generate and attach annotated curated library models before analysis (default true).</description></parameter>
+        <parameter><name>libraryModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Generate and attach annotated library models before analysis (default true).</description></parameter>
         <parameter><name>libraryModelsStubJar</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Output path for generated library models stub JAR.</description></parameter>
         <parameter><name>libraryModelsLookupClasspath</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Lookup classpath for Android/JDK library model owners.</description></parameter>
         <parameter><name>libraryModelsJSpecifyJdkAstubx</name><type>java.io.File</type><required>false</required><editable>true</editable><description>Optional explicit jspecify-jdk.astubx file.</description></parameter>
@@ -64,7 +64,7 @@
     </mojo>
     <mojo>
       <goal>library-models</goal>
-      <description>Generate NullAway curated library models as an annotated stub JAR.</description>
+      <description>Generate NullAway library models and SDK annotations as an annotated stub JAR.</description>
       <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
@@ -89,7 +89,6 @@
         <parameter><name>lookupClasspath</name><type>java.util.List</type><required>false</required><editable>true</editable><description>Optional lookup classpath for Android/JDK classes.</description></parameter>
         <parameter><name>skipJSpecifyJdk</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip JSpecify JDK models.</description></parameter>
         <parameter><name>skipDefaultLibraryModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip DefaultLibraryModels.</description></parameter>
-        <parameter><name>skipCuratedModels</name><type>java.lang.Boolean</type><required>false</required><editable>true</editable><description>Skip curated models.</description></parameter>
       </parameters>
       <configuration>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>

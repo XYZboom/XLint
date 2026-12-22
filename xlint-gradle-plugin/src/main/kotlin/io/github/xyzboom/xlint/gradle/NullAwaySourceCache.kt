@@ -253,14 +253,13 @@ internal object NullAwaySourceCacheFingerprints {
 }
 
 /**
- * Fingerprints the runner package implementation and bundled model resources
- * on the tool classpath. XLint analysis code outside that package is a
- * consumer of these snapshots and must not invalidate them; changes anywhere
- * inside the runner package conservatively invalidate cached stubs.
+ * Fingerprints the runner package implementation on the tool classpath.
+ * XLint analysis code outside that package is a consumer of these snapshots
+ * and must not invalidate them; changes anywhere inside the runner package
+ * conservatively invalidate cached stubs.
  */
 internal object NullAwayStubConverterFingerprint {
     private const val CONVERTER_PACKAGE_PREFIX = "com/github/tnoalex/runner/"
-    private const val CURATED_MODELS_ENTRY = CONVERTER_PACKAGE_PREFIX + "curated-library-models.tsv"
 
     fun compute(toolClasspath: Collection<java.io.File>): String {
         val entries = TreeMap<String, ByteArray>()
@@ -300,7 +299,6 @@ internal object NullAwayStubConverterFingerprint {
     }
 
     private fun isConverterClass(entryName: String): Boolean {
-        if (entryName == CURATED_MODELS_ENTRY) return true
         if (!entryName.endsWith(".class")) return false
         return entryName.startsWith(CONVERTER_PACKAGE_PREFIX)
     }

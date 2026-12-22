@@ -80,6 +80,16 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
     @get:IgnoreEmptyDirectories
     abstract val generatedSourceFiles: ConfigurableFileCollection
 
+    /**
+     * Build-generated JARs on the JavaCompile classpath (for example Android
+     * `R.jar`). Copied into the disposable project alongside generated sources
+     * so generated jar inputs are preserved for the nested annotating build.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:IgnoreEmptyDirectories
+    abstract val generatedJarFiles: ConfigurableFileCollection
+
     @get:InputFile
     @get:Optional
     abstract val kotlinSkeletonJar: RegularFileProperty
@@ -102,13 +112,15 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
         val workRoot = workDir.get().asFile
         val projectRoot = rootProjectDir.get().asFile
         val generatedSources = generatedSourceFiles.files
+        val generatedJars = generatedJarFiles.files
+        val extraBuildInputs = (generatedSources + generatedJars).distinctBy { it.absolutePath }
         val rootPath = projectRoot.toPath().toAbsolutePath().normalize()
-        for (file in generatedSources) {
+        for (file in extraBuildInputs) {
             if (!file.isFile) continue
             val path = file.toPath().toAbsolutePath().normalize()
             if (!path.startsWith(rootPath)) {
                 logger.warn(
-                    "XLint: generated source outside project root is not copied: ${file.absolutePath}"
+                    "XLint: generated build input outside project root is not copied: ${file.absolutePath}"
                 )
             }
         }
@@ -147,7 +159,7 @@ abstract class NullAwayAnnotateTask : DefaultTask() {
                 .takeIf { suppressRemainingErrors.get() },
             languageLevel = languageLevel.get(),
             kotlinSkeletonJar = kotlinSkeletonJar.orNull?.asFile,
-            extraSourceFiles = generatedSources,
+            extraSourceFiles = extraBuildInputs,
             annotatorOutputPath = annotatorOutputPath.get(),
         )
     }

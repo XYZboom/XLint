@@ -1,5 +1,6 @@
 package io.github.xyzboom.xlint.gradle
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -60,6 +61,10 @@ class NullAwayAnnotatorRunnerTest {
             parentFile.mkdirs()
             writeText("package app\nclass Generated")
         }
+        val generatedJar = File(source, "build/generated/R.jar").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        }
         File(source, "build/intermediates/classes/app/Main.class").apply {
             parentFile.mkdirs()
             writeText("class")
@@ -73,11 +78,12 @@ class NullAwayAnnotatorRunnerTest {
         NullAwayAnnotatorRunner.copyDirectory(
             source,
             target,
-            extraSourceFiles = listOf(buildConfig, generatedKotlin),
+            extraSourceFiles = listOf(buildConfig, generatedKotlin, generatedJar),
         )
 
         assertTrue(File(target, "src/main/java/app/Main.java").isFile)
         assertTrue(File(target, "build/generated/source/buildConfig/debug/app/BuildConfig.java").isFile)
+        assertTrue(File(target, "build/generated/R.jar").isFile)
         assertTrue(File(target, "custom-generated/app/Generated.kt").isFile)
         assertTrue(!File(target, "build/intermediates/classes/app/Main.class").exists())
         assertTrue(!File(target, "build/reports/xlint/result.json").exists())
@@ -106,6 +112,26 @@ class NullAwayAnnotatorRunnerTest {
             files.any { it.canonicalFile == File(generatedDir, "generated/Generated.java").canonicalFile },
             "JavaCompile task source should expose build-tool provided generated sources; got $files",
         )
+    }
+
+    @Test
+    fun `collects project-local generated jars from JavaCompile classpath`() {
+        val projectDir = File(tempDir, "jar-project").apply { mkdirs() }
+        val generatedJar = File(projectDir, "build/generated/R.jar").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        }
+        val externalJar = File(tempDir, "external.jar").apply { writeBytes(generatedJar.readBytes()) }
+        val project = org.gradle.testfixtures.ProjectBuilder.builder()
+            .withProjectDir(projectDir)
+            .build()
+        project.pluginManager.apply("java")
+        val compileJava = project.tasks.getByName("compileJava") as org.gradle.api.tasks.compile.JavaCompile
+        compileJava.classpath = project.files(generatedJar, externalJar)
+
+        val files = collectMainJavaCompileGeneratedJarFiles(project)
+
+        assertEquals(listOf(generatedJar.canonicalPath), files.map { it.canonicalPath })
     }
 
     @Test

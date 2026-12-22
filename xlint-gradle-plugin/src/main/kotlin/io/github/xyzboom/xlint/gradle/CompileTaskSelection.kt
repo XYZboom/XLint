@@ -232,3 +232,26 @@ internal fun collectMainJavaCompileSourceFiles(
         .distinctBy { it.absolutePath }
         .sortedBy { it.absolutePath }
 }
+
+/**
+ * Project-local JARs on the selected JavaCompile classpath are build outputs
+ * (for example AGP's generated R.jar). They must be copied into the
+ * disposable project as well, otherwise the nested build would reference a
+ * generated classpath entry that is absent from the copy.
+ */
+internal fun collectMainJavaCompileGeneratedJarFiles(
+    project: Project,
+    sourceSetName: String = "main",
+    variantName: String? = null,
+): List<File> {
+    val root = project.rootProject.projectDir.toPath().toAbsolutePath().normalize()
+    return selectJavaCompileTasks(project, sourceSetName, variantName)
+        .flatMap { task -> task.classpath.files }
+        .filter { file ->
+            file.isFile &&
+                (file.extension == "jar" || file.extension == "zip") &&
+                file.toPath().toAbsolutePath().normalize().startsWith(root)
+        }
+        .distinctBy { it.absolutePath }
+        .sortedBy { it.absolutePath }
+}

@@ -32,7 +32,7 @@ the KAA analysis cache.
 - `nullAwayAnnotate`: runs NullAwayAnnotator in a disposable project copy.
 - `nullAwayStub`: packages annotated compiled classes into `stubFile` (`stub.jar`), using the
   persistent source cache.
-- `nullAwayLibraryModels`: converts JSpecify JDK and curated library models directly into an
+- `nullAwayLibraryModels`: converts JSpecify JDK and NullAway library models/SDK annotations directly into an
   annotated stub JAR.
 - `nullAwayDependencySources`: analyzes open-source dependency source JARs and emits one stub
   JAR per dependency under `dependencySourceStubDir`.

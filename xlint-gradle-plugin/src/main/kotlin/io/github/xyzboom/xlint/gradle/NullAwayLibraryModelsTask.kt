@@ -14,7 +14,7 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * Generates an annotated stub JAR from NullAway's curated library models
+ * Generates an annotated stub JAR from NullAway's library models and SDK annotations
  * (`jspecify-jdk.astubx` and `DefaultLibraryModels`) without touching user
  * sources. The stub JAR is passed directly to KAA.
  */

@@ -6,7 +6,7 @@ import org.apache.maven.plugin.descriptor.PluginDescriptor
 import org.apache.maven.project.MavenProject
 import java.io.File
 
-/** Generates NullAway's curated library models as an annotated stub JAR. */
+/** Generates NullAway's library models and SDK annotations as an annotated stub JAR. */
 class XLintLibraryModelsMojo : AbstractMojo() {
     @JvmField var project: MavenProject? = null
     @JvmField var plugin: PluginDescriptor? = null
@@ -19,7 +19,6 @@ class XLintLibraryModelsMojo : AbstractMojo() {
     @JvmField var lookupClasspath: List<File>? = null
     @JvmField var skipJSpecifyJdk: Boolean? = null
     @JvmField var skipDefaultLibraryModels: Boolean? = null
-    @JvmField var skipCuratedModels: Boolean? = null
 
     override fun execute() {
         if (skip == true) {
@@ -53,7 +52,6 @@ class XLintLibraryModelsMojo : AbstractMojo() {
             jspecifyJdkAstubx = astubx,
             skipJSpecifyJdk = skipJSpecifyJdk == true,
             skipDefaultLibraryModels = skipDefaultLibraryModels == true,
-            skipCuratedModels = skipCuratedModels == true,
         )
         log.info("NullAway library models stub written to ${output.absolutePath}")
     }

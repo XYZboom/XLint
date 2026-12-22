@@ -22,18 +22,16 @@ import java.lang.reflect.Proxy
 import java.util.zip.ZipFile
 
 /**
- * Converts NullAway's curated library models into an XAP nullability snapshot.
+ * Converts NullAway's library models and SDK annotations into an XAP nullability snapshot.
  *
- * Four sources are supported:
+ * Three sources are supported:
  *
  * - the bundled JSpecify JDK models resource (`jspecify-jdk.astubx`) shipped by
  *   `com.uber.nullaway:nullaway`;
  * - `LibraryModelsHandler.DefaultLibraryModels`;
  * - declaration and top-level type-use nullability annotations in Android SDK
  *   stub JARs (`android.annotation.Nullable` / `NonNull` and `Recently*`
- *   variants);
- * - a small exact-subject table for proven hot APIs that are unannotated in
- *   those SDK/JDK artifacts.
+ *   variants).
  *
  * Only direct nullability facts are emitted. Flow-sensitive behavioral
  * contracts (`failIfNullParameters`, `nullImplies*`, `castToNonNullMethods`,
@@ -43,8 +41,6 @@ import java.util.zip.ZipFile
  */
 object NullAwayLibraryModelsConverter {
     private const val JSPECIFY_JDK_RESOURCE = "jspecify-jdk.astubx"
-    private const val CURATED_MODELS_RESOURCE =
-        "com/github/tnoalex/runner/curated-library-models.tsv"
     private const val VERSION_1_FILE_MAGIC_NUMBER = 481874642
     private const val VERSION_2_FILE_MAGIC_NUMBER = 481874643
 
@@ -56,9 +52,7 @@ object NullAwayLibraryModelsConverter {
         val output = File(args[0])
         var includeJSpecifyJdk = true
         var includeDefaultLibraryModels = true
-        var includeCuratedModels = true
         var jdkAstubxFile: File? = null
-        var curatedModelsFile: File? = null
         var lookupClasspath: List<File> = emptyList()
         var index = 1
         while (index < args.size) {
@@ -85,15 +79,6 @@ object NullAwayLibraryModelsConverter {
                 }
                 "--skip-jspecify-jdk" -> includeJSpecifyJdk = false
                 "--skip-default-library-models" -> includeDefaultLibraryModels = false
-                "--skip-curated-models" -> includeCuratedModels = false
-                "--curated-models" -> {
-                    index++
-                    if (index >= args.size) {
-                        System.err.println("--curated-models requires a file path")
-                        kotlin.system.exitProcess(2)
-                    }
-                    curatedModelsFile = File(args[index])
-                }
                 else -> {
                     System.err.println("unknown argument: ${args[index]}")
                     usageAndExit()
@@ -107,14 +92,6 @@ object NullAwayLibraryModelsConverter {
         }
         if (jdkAstubxFile != null && !jdkAstubxFile.isFile) {
             System.err.println("--jspecify-jdk-astubx file does not exist: ${jdkAstubxFile.absolutePath}")
-            kotlin.system.exitProcess(2)
-        }
-        if (curatedModelsFile != null && !includeCuratedModels) {
-            System.err.println("--curated-models conflicts with --skip-curated-models")
-            kotlin.system.exitProcess(2)
-        }
-        if (curatedModelsFile != null && !curatedModelsFile.isFile) {
-            System.err.println("--curated-models file does not exist: ${curatedModelsFile.absolutePath}")
             kotlin.system.exitProcess(2)
         }
         val lookupLoader = if (lookupClasspath.isEmpty()) {
@@ -134,8 +111,6 @@ object NullAwayLibraryModelsConverter {
                 jdkAstubx = jdkAstubxFile?.inputStream(),
                 classLoader = lookupLoader ?: preferredClassLoader(),
                 androidJars = androidJars,
-                includeCuratedModels = includeCuratedModels,
-                curatedModels = curatedModelsFile?.inputStream(),
             )
             output.parentFile?.mkdirs()
             writeStubJar(result, output, lookupLoader ?: preferredClassLoader())
@@ -149,7 +124,7 @@ object NullAwayLibraryModelsConverter {
                 "XLint NullAway library stub: ${result.facts.size} facts " +
                     "(JSpecify JDK=${result.jspecifyJdkFacts}, " +
                     "DefaultLibraryModels=${result.defaultLibraryModelsFacts}, " +
-                    "Android=${result.androidFacts}, Curated=${result.curatedFacts}; " +
+                    "Android=${result.androidFacts}; " +
                     "origins=$originCounts) " +
                     "-> ${output.absolutePath}"
             )
@@ -201,8 +176,7 @@ object NullAwayLibraryModelsConverter {
         System.err.println(
             "usage: NullAwayLibraryModelsConverter <output-stub.jar> " +
                 "[--jspecify-jdk-astubx <file>] [--lookup-classpath <path>] " +
-                "[--skip-jspecify-jdk] [--skip-default-library-models] " +
-                "[--curated-models <file>] [--skip-curated-models]"
+                "[--skip-jspecify-jdk] [--skip-default-library-models]"
         )
         kotlin.system.exitProcess(2)
     }
@@ -213,7 +187,6 @@ object NullAwayLibraryModelsConverter {
         val jspecifyJdkFacts: Int,
         val defaultLibraryModelsFacts: Int,
         val androidFacts: Int = 0,
-        val curatedFacts: Int = 0,
     )
 
     fun convert(
@@ -222,8 +195,6 @@ object NullAwayLibraryModelsConverter {
         jdkAstubx: InputStream? = null,
         classLoader: ClassLoader = preferredClassLoader(),
         androidJars: List<File> = emptyList(),
-        includeCuratedModels: Boolean = true,
-        curatedModels: InputStream? = null,
     ): CombinedConversionResult {
         val index = ClasspathIndex(classLoader)
         val jdkFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
@@ -245,22 +216,16 @@ object NullAwayLibraryModelsConverter {
         for (androidJar in androidJars) {
             convertAndroidAnnotations(androidJar, androidFacts)
         }
-        val curatedFacts = FactCollector(FactOrigin.HARDCODED_MODEL)
-        if (includeCuratedModels) {
-            convertCuratedModels(curatedFacts, curatedModels, classLoader)
-        }
         val merged = FactCollector()
         jdkFacts.all().forEach(merged::record)
         modelFacts.all().forEach(merged::record)
         androidFacts.all().forEach(merged::record)
-        curatedFacts.all().forEach(merged::record)
         val finalFacts = filterFactsRespectingOriginal(index, merged.sortedFacts())
         return CombinedConversionResult(
             facts = finalFacts,
             jspecifyJdkFacts = jdkFacts.size,
             defaultLibraryModelsFacts = modelFacts.size,
             androidFacts = androidFacts.size,
-            curatedFacts = curatedFacts.size,
         )
     }
 
@@ -685,7 +650,7 @@ object NullAwayLibraryModelsConverter {
     }
 
     // ---------------------------------------------------------------------
-    // Android SDK declaration annotations and curated hot APIs
+    // Android SDK declaration annotations
     // ---------------------------------------------------------------------
 
     /**
@@ -896,44 +861,6 @@ object NullAwayLibraryModelsConverter {
             result.add(descriptor.substring(start, index))
         }
         return result
-    }
-
-    /**
-     * Loads exact-subject models from the bundled/editable TSV resource (or
-     * the caller-provided file) instead of embedding facts in production code.
-     */
-    private fun convertCuratedModels(
-        facts: FactCollector,
-        curatedModels: InputStream?,
-        classLoader: ClassLoader,
-    ) {
-        val stream = curatedModels
-            ?: classLoader.getResourceAsStream(CURATED_MODELS_RESOURCE)
-            ?: object {}.javaClass.classLoader.getResourceAsStream(CURATED_MODELS_RESOURCE)
-            ?: error("bundled $CURATED_MODELS_RESOURCE not found on the converter classpath")
-        stream.bufferedReader().use { reader ->
-            reader.lineSequence().forEachIndexed { index, raw ->
-                val line = raw.trim()
-                if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
-                val parts = line.split('\t')
-                if (parts.size != 7) {
-                    error("invalid curated model line ${index + 1}: expected 7 tab-separated fields")
-                }
-                val parameterIndex = parts[5].takeIf { it != "-" }?.toIntOrNull()
-                    ?: if (parts[5] == "-") null else error("invalid parameter index on curated model line ${index + 1}")
-                facts.record(
-                    Fact(
-                        owner = parts[0],
-                        name = parts[1],
-                        descriptor = parts[2],
-                        subjectKind = parts[3],
-                        elementKind = parts[4],
-                        parameterIndex = parameterIndex,
-                        value = parts[6],
-                    )
-                )
-            }
-        }
     }
 
     private fun addModelMethodFact(

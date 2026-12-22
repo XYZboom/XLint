@@ -56,13 +56,13 @@ Reports go to `target/reports/xlint/`, the runner config is
 - `jvmTarget`: defaults from `maven.compiler.release`, `maven.compiler.target`,
   `jdk.version`, or `java.version`.
 - `stubJars`: additional annotated stub JARs merged into the classpath.
-- `libraryModels` (default `true`): generates and attaches curated NullAway
-  library models as an annotated stub JAR before analysis.
+- `libraryModels` (default `true`): generates and attaches NullAway library
+  models and SDK annotations as an annotated stub JAR before analysis.
 - `-Dxlint.skip=true` skips the goal.
 
 ## NullAway library models
 
-Generate the curated library-models stub JAR as a standalone goal:
+Generate the library-models stub JAR as a standalone goal:
 
 ```bash
 mvn io.github.xyzboom:xlint-maven-plugin:1.0-SNAPSHOT:library-models
