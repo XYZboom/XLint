@@ -178,7 +178,10 @@ internal class NullAwayGradleSupport(
                 task.dependsOn(project.provider {
                     selectJavaCompileTasks(project, extension)
                 })
-                task.onlyIf { annotatorExtension.enabled.get() }
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+                }
                 task.outputs.upToDateWhen { false }
             },
         )
@@ -200,7 +203,10 @@ internal class NullAwayGradleSupport(
                 task.cacheDir.set(annotatorExtension.cacheDir)
                 task.useCache.set(annotatorExtension.useCache)
                 task.cacheFingerprint.set(cacheFingerprint)
-                task.onlyIf { annotatorExtension.enabled.get() }
+                task.onlyIf {
+                    annotatorExtension.enabled.get() &&
+                        !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+                }
                 task.dependsOn(nullAwayAnnotate)
             },
         )
@@ -293,9 +299,9 @@ internal class NullAwayGradleSupport(
             dependencySourceTask?.let { dependencyTask -> task.configure { it.dependsOn(dependencyTask) } }
         }
         // Upstream sibling-module Java stubs are provided to this
-        // project's nullability backend (the `libraryFiles` option). Wire the
-        // matching snapshot tasks without introducing cycles: only direct
-        // project dependencies are followed.
+        // project's nullability backend (the `libraryFiles` option). Follow
+        // project dependencies transitively, including Kotlin-only bridge
+        // modules, and wire all Java stub-producing tasks.
         project.gradle.projectsEvaluated {
             for (upstream in upstreamProjectDependencies()) {
                 val stubTask = upstream.tasks.findByName("nullAwayStub") ?: continue
@@ -394,52 +400,82 @@ internal class NullAwayGradleSupport(
 
     private fun upstreamProjectDependencies(): List<Project> {
         val result = LinkedHashSet<Project>()
+        val visited = HashSet<Project>()
+        val queue = ArrayDeque<Project>()
+        queue.add(project)
+        visited.add(project)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            for (upstream in directProjectDependencies(current)) {
+                if (!visited.add(upstream)) continue
+                result.add(upstream)
+                queue.add(upstream)
+            }
+        }
+        result.remove(project)
+        return result.filter(::hasJavaSources).sortedBy { it.path }
+    }
+
+    private fun directProjectDependencies(target: Project): List<Project> {
         val configurations = LinkedHashSet<Configuration>()
-        if (AndroidSourceSetSupport.isAndroidProject(project)) {
+        val targetExtension = target.extensions.findByType(XLintExtension::class.java)
+        val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
+        val variantName = if (target == project) {
+            extension.variant.orNull
+        } else {
+            targetExtension?.variant?.orNull
+        }
+        if (AndroidSourceSetSupport.isAndroidProject(target)) {
             configurations.addAll(
-                AndroidSourceSetSupport.analysisConfigurations(project, extension.variant.orNull)
+                AndroidSourceSetSupport.analysisConfigurations(target, variantName)
             )
         } else {
-            val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
-            val sourceSet = sourceSets?.findByName(extension.sourceSet.get())
+            val sourceSets = target.extensions.findByType(SourceSetContainer::class.java)
+            val sourceSet = sourceSets?.findByName(sourceSetName)
             if (sourceSet != null) {
                 listOf(
                     sourceSet.compileClasspathConfigurationName,
                     sourceSet.runtimeClasspathConfigurationName,
-                ).mapNotNull { project.configurations.findByName(it) }
+                ).mapNotNull { target.configurations.findByName(it) }
                     .forEach(configurations::add)
             }
         }
+        val result = LinkedHashSet<Project>()
         for (configuration in configurations) {
             if (!configuration.isCanBeResolved) continue
             try {
                 configuration.allDependencies
                     .filterIsInstance<ProjectDependency>()
                     .forEach { dependency ->
-                        val upstream = project.rootProject.findProject(dependency.path)
-                        if (upstream != null) result.add(upstream)
+                        target.rootProject.findProject(dependency.path)?.let(result::add)
                     }
             } catch (_: Throwable) {
                 // Non-resolvable/incomplete configurations are irrelevant here.
             }
         }
-        result.remove(project)
-        return result.filter(::hasJavaSources)
+        return result.toList()
     }
 
     /**
-     * Kotlin-only upstream modules often have no Java compile target; their
-     * annotator run fails with "AnnotatorScanner is not configured", and a hard
-     * task dependency would skip this module's analysis. Only merge stubs
-     * from sibling modules that actually have Java sources.
+     * Kotlin-only modules have no Java compile target of their own, so their
+     * source annotator cannot run; they must still receive annotated stub JARs
+     * from transitive Java project dependencies (including through Kotlin-only
+     * bridge modules). Only projects that actually have Java sources produce a
+     * stub JAR.
      */
-    private fun hasJavaSources(project: Project): Boolean {
-        val variantName = if (project == this.project) extension.variant.orNull else null
-        val selected = selectJavaCompileTasks(
-            project,
-            extension.sourceSet.get(),
-            variantName,
-        )
+    private fun hasJavaSources(target: Project): Boolean {
+        val targetExtension = target.extensions.findByType(XLintExtension::class.java)
+        val sourceSetName = targetExtension?.sourceSet?.orNull ?: extension.sourceSet.get()
+        val variantName = if (target == project) {
+            extension.variant.orNull
+        } else {
+            targetExtension?.variant?.orNull
+        }
+        val selected = try {
+            selectJavaCompileTasks(target, sourceSetName, variantName)
+        } catch (_: Throwable) {
+            emptyList()
+        }
         return selected.any { task ->
             task.source.files.any { it.isFile && it.extension == "java" }
         }
@@ -462,13 +498,12 @@ internal class NullAwayGradleSupport(
         if (annotatorExtension.libraryModels.get()) {
             annotatorExtension.libraryModelsStubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
         }
-        if (annotatorExtension.enabled.get() && !annotatorExtension.buildCommand.orNull.isNullOrBlank()) {
+        if (annotatorExtension.enabled.get() &&
+            !annotatorExtension.buildCommand.orNull.isNullOrBlank()
+        ) {
             annotatorExtension.stubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
-            for (upstream in upstreamProjectDependencies()) {
-                val upstreamExtension = upstream.extensions.findByType(XLintExtension::class.java) ?: continue
-                upstreamExtension.nullAwayAnnotator.stubFile.orNull?.asFile?.takeIf { it.isFile }?.let(result::add)
-            }
         }
+        result.addAll(upstreamProjectStubFiles())
         if (annotatorExtension.enabled.get() && annotatorExtension.dependencySourceAnalysis.get()) {
             val dir = annotatorExtension.dependencySourceStubDir.orNull?.asFile
             dir?.takeIf { it.isDirectory }?.listFiles()
