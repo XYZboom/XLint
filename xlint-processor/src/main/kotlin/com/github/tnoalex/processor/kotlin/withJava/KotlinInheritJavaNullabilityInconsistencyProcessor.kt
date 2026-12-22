@@ -17,15 +17,19 @@ import io.github.xyzboom.xlint.visitor.KtXLintTreeVisitorVoid
 import io.github.xyzboom.xlint.visitor.analyze
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.scopes.scope
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.psiUtil.containingClass
+import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
 
 @Processor
 class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
@@ -53,7 +57,10 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                 .firstOrNull { it.isJavaCallable() }
                 ?: kotlinSymbol.allOverriddenSymbols
                     .firstOrNull { it.isJavaCallable() }
-                ?: return
+                // Annotated Java stubs can make the override incompatible (for example a
+                // non-null Kotlin parameter overriding a @Nullable Java parameter), in which
+                // case KAA resolves no overridden symbols; still resolve the Java declaration.
+                ?: findJavaSupertypeFunction(function)
 
             val javaFunction = javaOverridden as? KaFunctionSymbol ?: return
             val kotlinParameters = kotlinSymbol.valueParameters
@@ -106,6 +113,21 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                     )
                 )
             }
+        }
+
+        @OptIn(KaExperimentalApi::class)
+        private fun KaSession.findJavaSupertypeFunction(function: KtNamedFunction): KaCallableSymbol? {
+            val owner = function.containingClassOrObject?.symbol as? KaClassSymbol ?: return null
+            val name = function.name?.let(Name::identifier) ?: return null
+            val parameterCount = function.valueParameters.size
+            return owner.superTypes
+                .asSequence()
+                .flatMap { (it.scope?.getCallableSignatures(listOf(name)) ?: emptySequence()).asSequence() }
+                .map { it.symbol }
+                .filterIsInstance<KaFunctionSymbol>()
+                .filter { it.isJavaCallable() && it.valueParameters.size == parameterCount }
+                .distinctBy { it.psi }
+                .singleOrNull()
         }
 
         private fun KaSession.isInconsistent(
