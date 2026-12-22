@@ -21,8 +21,10 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
+import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 
 /**
  * Builds the coarse declaration-level anchor for a Java or Kotlin symbol/PSI
@@ -40,6 +42,7 @@ fun issueAnchorOf(psi: PsiElement?): IssueAnchor? = when (psi) {
     )
     is KtNamedFunction -> issueAnchorOf(psi)
     is KtProperty -> issueAnchorOf(psi)
+    is KtParameter -> psi.getStrictParentOfType<KtNamedFunction>()?.let { issueAnchorOf(it) }
     is KtClassOrObject -> IssueAnchor(
         language = "kotlin",
         owner = psi.fqName?.asString() ?: "<anonymous>",
@@ -98,6 +101,7 @@ fun issueAnchorOf(function: KtNamedFunction): IssueAnchor {
 
 fun issueAnchorOf(property: KtProperty): IssueAnchor {
     val owner = property.containingClassOrObject?.fqName?.asString()
+        ?: property.getStrictParentOfType<KtNamedFunction>()?.fqName?.asString()
         ?: property.containingKtFile.packageFqName.asString().ifEmpty { "<root>" }
     return IssueAnchor(
         language = "kotlin",
