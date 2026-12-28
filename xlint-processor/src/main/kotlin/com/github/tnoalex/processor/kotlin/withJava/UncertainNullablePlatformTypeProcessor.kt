@@ -43,6 +43,7 @@ import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.*
+import org.jetbrains.kotlin.psi.psiUtil.topParenthesizedParentOrMe
 import org.jetbrains.kotlin.types.Variance
 import org.slf4j.LoggerFactory
 
@@ -134,22 +135,22 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             val elementType = expression.operationReference.getReferencedNameElementType()
             if (elementType != KtTokens.AS_KEYWORD) return
             analyze {
-                val expectedType = expression.expectedType ?: return@analyze
+                val targetType = expression.right?.type ?: return@analyze
                 val leftExpr = expression.left
                 val leftType = leftExpr.expressionType ?: return@analyze
                 val inferred = nullabilityOf(context, leftExpr)
                 if (inferred == JavaNullability.NONNULL || inferred == JavaNullability.NULLABLE) {
                     return@analyze
                 }
-                if (!leftType.isMarkedNullable && expectedType.isNullable) {
+                if (leftType.hasFlexibleNullability && !targetType.isNullable) {
                     context.reportIssue(
                         UncertainNullablePlatformExpressionUsageIssue(
                             expression.filePath,
                             expression.text ?: "",
                             expression.startPosition,
-                            expectedType.toString(),
+                            targetType.toString(),
                             leftType.toString(),
-                            expectedType.render(position = Variance.INVARIANT),
+                            targetType.render(position = Variance.INVARIANT),
                             ConfidenceLevel.LOW,
                             anchor = anchorOfExpression(leftExpr)
                         )
@@ -366,6 +367,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             anchor: IssueAnchor? = null,
             role: String = "expression",
         ) {
+            // checkCast owns direct cast operands, including calls and Java property reads.
+            if (expression.topParenthesizedParentOrMe().parent is KtBinaryExpressionWithTypeRHS) return
             val content = if (expression.parent.expectedType != null) {
                 expression.parent.text!!
             } else {
