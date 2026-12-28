@@ -3,11 +3,13 @@ package io.github.xyzboom.xlint
 import com.github.tnoalex.issues.ConfidenceLevel
 import com.github.tnoalex.issues.Issue
 import com.github.tnoalex.statistics.Statistics
+import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator.SkeletonResult
 import org.jetbrains.kotlin.analysis.api.KaSession
 
 class XLintContext(
     override var session: KaSession,
     override var confidenceLevel: ConfidenceLevel = ConfidenceLevel.DEFAULT,
+    val kotlinSkeleton: SkeletonResult? = null,
 ) : IContext {
     override val issues = HashSet<Issue>()
     override val stats = ArrayList<Statistics>()

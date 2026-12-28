@@ -2,6 +2,8 @@ package io.github.xyzboom.xlint.skeleton
 
 import com.github.tnoalex.parser.StandaloneCompilerEnvironmentContext
 import com.github.tnoalex.specs.KotlinCompilerSpec
+import com.intellij.psi.PsiMethod
+import io.github.xyzboom.xlint.analysis.issueAnchorOf
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassKind
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
@@ -25,6 +27,7 @@ import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
 import org.jetbrains.kotlin.analysis.api.types.fullyExpandedType
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstructor
@@ -58,12 +61,40 @@ object KotlinDeclarationSkeletonGenerator {
     const val JETBRAINS_NULLABLE = "Lorg/jetbrains/annotations/Nullable;"
     const val JETBRAINS_NONNULL = "Lorg/jetbrains/annotations/NotNull;"
 
+    // Only immutable source facts may outlive the KAA session that emitted the method.
+    data class CallableOrigin(
+        val filePath: String,
+        val fqName: String,
+        val isFunction: Boolean,
+        val returnClassId: ClassId,
+    )
+
     data class SkeletonResult(
         val outputJar: Path,
         val classCount: Int,
         val methodCount: Int,
         val fieldCount: Int,
-    )
+        private val origins: Map<String, CallableOrigin> = emptyMap(),
+    ) {
+        private val jarPath = outputJar.toAbsolutePath().normalize().toString().replace('\\', '/')
+
+        fun originOf(method: PsiMethod): CallableOrigin? {
+            val path = method.containingFile?.virtualFile?.path ?: return null
+            if (!path.startsWith("$jarPath!/")) return null
+            val anchor = issueAnchorOf(method)
+            return origins["${anchor.owner}#${anchor.name}${anchor.descriptor}"]
+        }
+    }
+
+    private fun KaSession.origin(declaration: KtCallableDeclaration, type: KaType): CallableOrigin? {
+        val classId = (expandType(type) as? KaClassType)?.classId ?: return null
+        return CallableOrigin(
+            declaration.containingKtFile.virtualFile.path,
+            declaration.fqName?.asString() ?: return null,
+            declaration is KtNamedFunction,
+            classId,
+        )
+    }
 
     fun generate(
         compilerSpec: KotlinCompilerSpec,
@@ -85,6 +116,15 @@ object KotlinDeclarationSkeletonGenerator {
             classCount = classes.size,
             methodCount = classes.values.sumOf { it.methods.size },
             fieldCount = classes.values.sumOf { it.fields.size },
+            origins = buildMap {
+                for (owner in classes.values) {
+                    val name = owner.internalName.replace('/', '.').replace('$', '.')
+                    for (method in owner.methods) {
+                        val source = method.origin ?: continue
+                        put("$name#${method.name}${method.descriptor}", source)
+                    }
+                }
+            },
         )
     }
 
@@ -392,6 +432,7 @@ object KotlinDeclarationSkeletonGenerator {
                     access = access,
                     name = getterName,
                     descriptor = "()$descriptor",
+                    origin = origin(parameter, type),
                     returnNullable = nullable,
                     signature = "()$typeSignature".takeIf { it != "()$descriptor" },
                 )
@@ -492,6 +533,7 @@ object KotlinDeclarationSkeletonGenerator {
                 access = access,
                 name = methodName,
                 descriptor = descriptor,
+                origin = origin(function, symbol.returnType),
                 returnNullable = nullable,
                 parameters = params.map { SkeletonParam(it.descriptor, it.nullable, it.name) },
                 signature = signature,
@@ -560,6 +602,7 @@ object KotlinDeclarationSkeletonGenerator {
             access = access or (if (static) Opcodes.ACC_STATIC else 0),
             name = getterName,
             descriptor = "()$descriptor",
+            origin = origin(property, type),
             returnNullable = nullable,
             signature = "()$typeSignature".takeIf { it != "()$descriptor" },
         )
@@ -1231,6 +1274,7 @@ object KotlinDeclarationSkeletonGenerator {
         val isConstructor: Boolean = false,
         val signature: String? = null,
         val annotableParameterCount: Int? = null,
+        val origin: CallableOrigin? = null,
     )
 
     private data class SkeletonParam(

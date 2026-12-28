@@ -8,6 +8,7 @@ import io.github.xyzboom.xlint.processor.IJavaProcessor
 import io.github.xyzboom.xlint.processor.IKotlinProcessor
 import io.github.xyzboom.xlint.processor.IProcessor
 import io.github.xyzboom.xlint.processor.IProcessorProvider
+import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator.SkeletonResult
 import com.intellij.psi.PsiFile
 import java.nio.file.Files
 import java.nio.file.Path
@@ -27,14 +28,14 @@ class XLintApplication private constructor(
         }
     }
 
-    fun run(): XLintContext {
+    fun run(kotlinSkeleton: SkeletonResult? = null): XLintContext {
         var result: XLintContext? = null
         var processors: List<IProcessor> = emptyList()
         var includedFilePaths: Set<Path> = emptySet()
         var hooksFinished = false
 
         compilerEnvContext.runKotlinAnalyze {
-            val context = XLintContext(this, analyzerSpec.confidenceLevel)
+            val context = XLintContext(this, analyzerSpec.confidenceLevel, kotlinSkeleton)
             result = context
             processors = loadProcessors()
             configureProcessors(processors)
