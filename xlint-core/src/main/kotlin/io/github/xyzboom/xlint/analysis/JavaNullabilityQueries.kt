@@ -16,7 +16,9 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaErrorType
+import org.jetbrains.kotlin.analysis.api.types.KaFlexibleType
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtExpression
@@ -119,9 +121,19 @@ private fun XLintContext.nullabilityFromStubType(
     }
 }
 
+/** A flexible Java type can hide missing classes in either bound or in a nested argument. */
+fun KaSession.isUnresolved(type: KaType): Boolean = when (type) {
+    is KaErrorType -> true
+    is KaFlexibleType -> isUnresolved(type.lowerBound) || isUnresolved(type.upperBound)
+    is KaClassType -> type.expandedSymbol == null || type.typeArguments.any { argument ->
+        argument.type?.let { isUnresolved(it) } == true
+    }
+    else -> false
+}
+
 private fun KaSession.kaaTypeNullability(type: KaType): JavaNullability {
     return when {
-        type is KaErrorType -> JavaNullability.UNKNOWN
+        isUnresolved(type) -> JavaNullability.UNKNOWN
         type.isMarkedNullable -> JavaNullability.NULLABLE
         !type.hasFlexibleNullability -> JavaNullability.NONNULL
         else -> JavaNullability.UNKNOWN
@@ -167,7 +179,7 @@ private fun KaSession.nullabilityOfInitializer(
     ) {
         return JavaNullability.UNKNOWN
     }
-    if (!symbol.returnType.hasFlexibleNullability) return JavaNullability.UNKNOWN
+    if (!symbol.returnType.hasFlexibleNullability || isUnresolved(symbol.returnType)) return JavaNullability.UNKNOWN
     if (!visited.add(property)) return JavaNullability.UNKNOWN
     val initializer = property.initializer ?: return JavaNullability.UNKNOWN
     return nullabilityOf(context, initializer, visited)

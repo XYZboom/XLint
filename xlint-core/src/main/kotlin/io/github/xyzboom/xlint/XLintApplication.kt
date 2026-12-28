@@ -34,7 +34,7 @@ class XLintApplication private constructor(
         var hooksFinished = false
 
         compilerEnvContext.runKotlinAnalyze {
-            val context = XLintContext(this, analyzerSpec.confidenceLevel)
+            val context = XLintContext(this, analyzerSpec.confidenceLevel, analyzerSpec.debugSpec.enabledDebug)
             result = context
             processors = loadProcessors()
             configureProcessors(processors)

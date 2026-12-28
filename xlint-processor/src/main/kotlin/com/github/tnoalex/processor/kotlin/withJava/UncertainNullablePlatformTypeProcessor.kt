@@ -81,6 +81,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 // in a.b!! a.b is the base expression
                 val base = expression.baseExpression ?: return@analyze
                 val type = base.expressionType ?: return@analyze
+                if (context.skipUnresolved(expression, type)) return@analyze
                 val inferred = nullabilityOf(context, base)
                 val anchor = anchorOfExpression(base)
                 if (inferred == JavaNullability.NONNULL) return@analyze
@@ -142,6 +143,8 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     return@analyze
                 }
                 if (!leftType.isMarkedNullable && expectedType.isNullable) {
+                    val target = expression.right?.type ?: return@analyze
+                    if (context.skipUnresolved(expression, leftType, target, expectedType)) return@analyze
                     context.reportIssue(
                         UncertainNullablePlatformExpressionUsageIssue(
                             expression.filePath,
@@ -189,6 +192,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                     if (needType.hasFlexibleNullability) {
                         val inferred = context.nullabilityOf(calleeTarget, Element.Parameter(index))
                         if (inferred == JavaNullability.NULLABLE) continue
+                        if (context.skipUnresolved(argumentExpression, actualType, needType)) continue
                         val targetPsi = calleeTarget.psi
                         val targetLine = targetPsi?.startPosition?.first ?: -1
                         context.reportIssue(
@@ -222,6 +226,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             if (unwrappedCaller is KtPostfixExpression && unwrappedCaller.operationToken == KtTokens.EXCLEXCL) return
             analyze {
                 val callerType = callerExpr.expressionType ?: return@analyze
+                if (context.skipUnresolved(callerExpr, callerType)) return@analyze
                 val inferred = nullabilityOf(context, callerExpr)
                 if (inferred == JavaNullability.NONNULL) return@analyze
                 if (inferred == JavaNullability.NULLABLE || (callerType.isNullable && callerType.isFlexibleRecursive())) {
@@ -253,6 +258,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                 if ((type.hasFlexibleNullability || type.isNullable) && type.isFlexibleRecursive()) {
                     val callInfo = expression.resolveToCall()
                     if (callInfo !is KaSuccessCallInfo) return@analyze
+                    if (context.skipUnresolved(expression, type, expectedType)) return@analyze
                     when (val call = callInfo.call) {
                         is KaFunctionCall<*> -> {
                             val inferred = context.nullabilityOf(call.symbol, Element.Return)
@@ -400,6 +406,7 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
             val propertyType = property.returnType
             if (propertyType.isFlexibleRecursive()) {
                 val psi = property.psi
+                if (context.skipUnresolved(psi, propertyType)) return
                 val ktProperty = psi as? KtProperty
                 val anchor = ktProperty?.initializer?.let { anchorOfExpression(it) }
                     ?: ktProperty?.getter?.bodyExpression?.let { anchorOfExpression(it) }

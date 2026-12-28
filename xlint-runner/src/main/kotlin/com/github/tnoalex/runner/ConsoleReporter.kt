@@ -20,6 +20,7 @@ internal object ConsoleReporter {
             .mapNotNull { it.toConsoleLine() }
             .sorted()
             .forEach(out::println)
+        if (context.suppressedUnresolvedTypes > 0) out.println(context.unresolvedSummary)
     }
 
     private fun Issue.toConsoleLine(): String? {
