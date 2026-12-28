@@ -8,11 +8,13 @@ import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.xyzboom.xlint.XLintContext
 import io.github.xyzboom.xlint.annotations.Processor
 import io.github.xyzboom.xlint.processor.IJavaProcessor
+import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator.CallableOrigin
 import io.github.xyzboom.xlint.visitor.JavaXLintRecursiveElementVisitor
 import io.github.xyzboom.xlint.visitor.analyze
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
@@ -22,9 +24,7 @@ import org.jetbrains.kotlin.analysis.api.types.symbol
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
-import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtParameter
 import org.slf4j.LoggerFactory
 
 @Processor
@@ -52,35 +52,29 @@ class ProvideImmutableCollectionProcessor : IJavaProcessor {
             } catch (_: RuntimeException) {
                 logger.refCanNotResolveWarn(expression)
             }
-            if (targetFunc !is KaElementJavaView) return super.visitMethodCallExpression(expression)
-            val ktOrigin = targetFunc.kotlinOrigin ?: let {// maybe kotlin enum
-                logger.kotlinOriginCanNotResolveWarn("expression", expression)
-                return super.visitMethodCallExpression(expression)
+            val origin = when (targetFunc) {
+                is KaElementJavaView -> analyze {
+                    val source = targetFunc.kotlinOrigin as? KtCallableDeclaration ?: return@analyze null
+                    val symbol = source.symbol as? KaCallableSymbol ?: return@analyze null
+                    CallableOrigin(
+                        source.filePath,
+                        source.fqName?.asString() ?: "unknown func name",
+                        source is KtNamedFunction,
+                        symbol.returnType.symbol?.classId ?: return@analyze null,
+                    )
+                }
+                is PsiMethod -> context.kotlinSkeleton?.originOf(targetFunc)
+                else -> null
             }
-            analyze {
-                if (ktOrigin !is KtDeclaration) return@analyze
-                val returnType = when (val symbol = ktOrigin.symbol) {
-                    is KaCallableSymbol -> symbol.returnType
-                    else -> null
-                }
-
-                if (returnType == null) {
-                    logger.nameCanNotResolveWarn("return type", expression)
-                    return@analyze
-                }
-                if (returnType.symbol?.classId !in KOTLIN_IMMUTABLE_CLASS_IDS)
-                    return@analyze
+            if (origin != null && origin.returnClassId in KOTLIN_IMMUTABLE_CLASS_IDS) {
                 val className = PsiTreeUtil.getParentOfType(expression, PsiClass::class.java)?.qualifiedName
                     ?: "AnonymousInnerClass"
                 context.reportIssue(
                     ProvideImmutableCollectionIssue(
-                        hashSetOf(expression.filePath, ktOrigin.filePath),
-                        (ktOrigin as KtCallableDeclaration).fqName?.asString() ?: let {
-                            logger.nameCanNotResolveWarn("function", ktOrigin)
-                            "unknown func name"
-                        },
-                        ktOrigin is KtNamedFunction,
-                        ktOrigin is KtParameter,
+                        hashSetOf(expression.filePath, origin.filePath),
+                        origin.fqName,
+                        origin.isFunction,
+                        !origin.isFunction,
                         expression.startPosition,
                         expression.text,
                         className

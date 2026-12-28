@@ -12,6 +12,7 @@ import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.utils.StdOutErrWrapper
 import io.github.xyzboom.xlint.XLintApplication
 import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator
+import io.github.xyzboom.xlint.skeleton.KotlinDeclarationSkeletonGenerator.SkeletonResult
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -142,7 +143,7 @@ object XLintRunner {
             includeFiles = config.includeFiles,
         )
 
-        val javaKotlinStubJar = if (hasSourceWithExtension(roots, ".kt") && hasSourceWithExtension(roots, ".java")) {
+        val kotlinSkeleton = if (hasSourceWithExtension(roots, ".kt") && hasSourceWithExtension(roots, ".java")) {
             generateKotlinStubJar(compilerSpec, roots)
         } else {
             null
@@ -150,10 +151,10 @@ object XLintRunner {
         val compiler = StandaloneCompilerEnvironmentContext(
             compilerSpec,
             roots.drop(1),
-            javaKotlinStubJar,
+            kotlinSkeleton?.outputJar,
         )
         val application = XLintApplication(analyzerSpec, compiler)
-        val context = application.run()
+        val context = application.run(kotlinSkeleton)
         if (config.resultFormats.isNotEmpty()) {
             for (format in config.resultFormats) {
                 val reportSpec = formatterSpec.copy(resultFormat = parseEnum<FormatterTypeEnum>(format))
@@ -188,17 +189,17 @@ object XLintRunner {
         }
     }
 
-    private fun generateKotlinStubJar(compilerSpec: KotlinCompilerSpec, roots: List<Path>): Path? {
+    private fun generateKotlinStubJar(compilerSpec: KotlinCompilerSpec, roots: List<Path>): SkeletonResult? {
         var output: Path? = null
         return try {
             output = Files.createTempFile("xlint-kotlin-stub-", ".jar").toAbsolutePath().normalize()
-            KotlinDeclarationSkeletonGenerator.generate(
+            val skeleton = KotlinDeclarationSkeletonGenerator.generate(
                 compilerSpec = compilerSpec,
                 outputJar = output,
                 additionalSourceRoots = roots.drop(1),
             )
             output.toFile().deleteOnExit()
-            output
+            skeleton
         } catch (e: Exception) {
             output?.let { runCatching { Files.deleteIfExists(it) } }
             System.err.println("XLint: unable to generate Kotlin stub bytecode for Java analysis: ${e.message}")
