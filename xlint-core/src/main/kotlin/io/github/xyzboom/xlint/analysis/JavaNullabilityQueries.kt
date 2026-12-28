@@ -119,7 +119,7 @@ private fun XLintContext.nullabilityFromStubType(
     }
 }
 
-private fun KaSession.kaaTypeNullability(type: KaType): JavaNullability {
+fun KaSession.kaaTypeNullability(type: KaType): JavaNullability {
     return when {
         type is KaErrorType -> JavaNullability.UNKNOWN
         type.isMarkedNullable -> JavaNullability.NULLABLE
