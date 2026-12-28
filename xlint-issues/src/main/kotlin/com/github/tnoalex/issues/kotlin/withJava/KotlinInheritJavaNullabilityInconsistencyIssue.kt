@@ -18,13 +18,15 @@ class KotlinInheritJavaNullabilityInconsistencyIssue(
     anchorRole: String? = if (anchor != null) {
         if (returnTypeInconsistent) "return" else "parameter"
     } else null,
+    detail: String? = null,
+    confidence: ConfidenceLevel = ConfidenceLevel.LOW,
 ) : Issue(
     XLintIssueBundle.message("issue.name.KotlinInheritJavaNullabilityInconsistencyIssue"),
     Severity.CODE_SMELL,
-    ConfidenceLevel.LOW,
+    confidence,
     AnalysisHierarchyEnum.MEMBER,
     hashSetOf(affectedFile),
-    null,
+    detail,
     startPosition,
     anchor,
     anchorRole
