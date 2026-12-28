@@ -33,6 +33,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaLocalVariableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.isLocal
@@ -271,7 +272,10 @@ class UncertainNullablePlatformTypeProcessor : IKotlinProcessor {
                             val inferred = context.nullabilityOf(call.symbol)
                             val anchor = issueAnchorOf(call.symbol)
                             if (inferred != JavaNullability.NONNULL && !isElvisLeftOperand(expression)) {
-                                if (call.symbol is KaSyntheticJavaPropertySymbol || call.symbol is KaJavaFieldSymbol) {
+                                val localRead = call.symbol is KaLocalVariableSymbol &&
+                                    call.kind is KaVariableAccessCall.Kind.Read &&
+                                    expression.parent !is KtBinaryExpressionWithTypeRHS
+                                if (localRead || call.symbol is KaSyntheticJavaPropertySymbol || call.symbol is KaJavaFieldSymbol) {
                                     reportPlatformExpressionUsage(
                                         expression,
                                         expectedType,

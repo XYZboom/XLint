@@ -98,7 +98,7 @@ class KotlinMemberSample {
 
     fun test() {
         val x = JavaLibSample0.funcInJava0() // EXPECT: 6
-        test1(x)
+        test1(x) // EXPECT: 11
         if (x != null) {
             test1(x)
             test1(JavaLibSample0.funcInJava0()) // EXPECT: 7
@@ -107,12 +107,12 @@ class KotlinMemberSample {
             test1(x)
             println("x is null")
         }
-        test1(x)
+        test1(x) // EXPECT: 12
     }
 
     fun inKotlin(){
         val x = JavaLibSample0.funcInJava1.name() // EXPECT: 9, 10
-        test1(x)
+        test1(x) // EXPECT: 13
     }
 }
 // EXPECTATIONS:
@@ -210,3 +210,33 @@ class KotlinMemberSample {
 //   propertyName: x
 //   startColumn: 9
 //   upperBound: kotlin/String?
+// 11: UncertainNullablePlatformExpressionUsageIssue
+//   actualType: kotlin/String!
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"kotlin","owner":"unclearPlatformType.kotlin.KotlinMemberSample.test","kind":"property","name":"x"}
+//   anchorRole: return
+//   content: x
+//   expectType: kotlin/String
+//   smartCastedActualType: no smart cast
+//   startColumn: 15
+// 12: UncertainNullablePlatformExpressionUsageIssue
+//   actualType: kotlin/String!
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"kotlin","owner":"unclearPlatformType.kotlin.KotlinMemberSample.test","kind":"property","name":"x"}
+//   anchorRole: return
+//   content: x
+//   expectType: kotlin/String
+//   smartCastedActualType: no smart cast
+//   startColumn: 15
+// 13: UncertainNullablePlatformExpressionUsageIssue
+//   actualType: kotlin/String!
+//   affectedFiles:
+//     - kotlin/unclearPlatformType/kotlin/KotlinMemberSample.kt
+//   anchor: {"language":"kotlin","owner":"unclearPlatformType.kotlin.KotlinMemberSample.inKotlin","kind":"property","name":"x"}
+//   anchorRole: return
+//   content: x
+//   expectType: kotlin/String
+//   smartCastedActualType: no smart cast
+//   startColumn: 15
