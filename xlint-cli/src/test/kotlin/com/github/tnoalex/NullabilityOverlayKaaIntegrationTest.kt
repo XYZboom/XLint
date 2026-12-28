@@ -1,13 +1,17 @@
 package com.github.tnoalex
 
+import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformExpressionUsageIssue
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
+import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
 import com.github.tnoalex.runner.NullabilityOverlayBuilder
 import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.runner.StubFact
+import io.github.xyzboom.xlint.XLintContext
 import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.session.useSiteSession
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.psi.KtProperty
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -35,6 +39,7 @@ class NullabilityOverlayKaaIntegrationTest {
 
             public class Lib {
                 public String field = "field";
+                public String platform() { return null; }
                 public String nonNull() { return "value"; }
                 public String nullable() { return null; }
                 public void consume(String value) { }
@@ -71,6 +76,9 @@ class NullabilityOverlayKaaIntegrationTest {
                 val fieldValue = lib.field
                 val applied = lib.nonNull().apply { }
                 val nullableApplied = lib.nullable().apply { }
+                val castPlatform = lib.platform() as String
+                val castNullable = lib.nullable() as String
+                val castNonNull = lib.nonNull() as String
             }
             """.trimIndent(),
         )
@@ -102,6 +110,11 @@ class NullabilityOverlayKaaIntegrationTest {
                     assertFalse(isPlatformOrNullable(initializers.getValue("applied")))
                     assertTrue(initializers.getValue("nullableApplied").isMarkedNullable)
                 }
+                val context = XLintContext(session)
+                runProcessorOnAllKtFiles(env, context, UncertainNullablePlatformTypeProcessor())
+                val cast = collectIssues<UncertainNullablePlatformExpressionUsageIssue>(context).single()
+                assertEquals("lib.platform() as String", cast.content)
+                assertEquals("platform", cast.anchor?.name)
             }
         }
     }
