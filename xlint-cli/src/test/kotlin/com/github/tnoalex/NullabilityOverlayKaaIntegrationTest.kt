@@ -1,23 +1,28 @@
 package com.github.tnoalex
 
+import com.github.tnoalex.issues.kotlin.withJava.UncertainNullablePlatformCallerIssue
 import com.github.tnoalex.parser.CliCompilerEnvironmentContext
+import com.github.tnoalex.processor.kotlin.withJava.UncertainNullablePlatformTypeProcessor
+import com.github.tnoalex.runner.FactOrigin
 import com.github.tnoalex.runner.NullabilityOverlayBuilder
-import com.github.tnoalex.specs.KotlinCompilerSpec
 import com.github.tnoalex.runner.StubFact
-import org.jetbrains.kotlin.analysis.api.session.analyze
-import org.jetbrains.kotlin.analysis.api.session.useSiteSession
-import org.jetbrains.kotlin.analysis.api.types.KaType
-import org.jetbrains.kotlin.psi.KtProperty
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
+import com.github.tnoalex.specs.KotlinCompilerSpec
+import io.github.xyzboom.xlint.XLintContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
+import org.jetbrains.kotlin.analysis.api.session.analyze
+import org.jetbrains.kotlin.analysis.api.session.useSiteSession
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.psi.KtProperty
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.Test
 
 class NullabilityOverlayKaaIntegrationTest {
     @TempDir
@@ -168,6 +173,52 @@ class NullabilityOverlayKaaIntegrationTest {
 
     private fun org.jetbrains.kotlin.analysis.api.KaSession.isPlatformOrNullable(type: KaType): Boolean {
         return type.isMarkedNullable || type.hasFlexibleNullability
+    }
+
+    @Test
+    fun nullableStubDoesNotMakeMissingArgumentsPlatformReceivers() {
+        val java = tempDir.resolve("Api.java")
+        Files.writeString(java, """
+            package lib;
+            class Missing {}
+            public abstract class Api {
+                public abstract java.util.List<Missing> load();
+                public abstract String text();
+                public abstract String nullableText();
+            }
+        """.trimIndent())
+        val jspecify = Path.of(org.jspecify.annotations.Nullable::class.java.protectionDomain.codeSource.location.toURI())
+        val classes = Files.createDirectory(tempDir.resolve("classes"))
+        val javac = ToolProvider.getSystemJavaCompiler()
+        assertEquals(0, javac.run(null, null, null, "-cp", jspecify.toString(), "-d", classes.toString(), java.toString()))
+        Files.delete(classes.resolve("lib/Missing.class"))
+        val original = tempDir.resolve("api.jar")
+        packDirectory(classes, original)
+        val overlay = tempDir.resolve("stub.jar")
+        val facts = listOf(
+            StubFact("lib/Api", "load", "()Ljava/util/List;", "method", "return", null, "nullable", FactOrigin.ANALYSIS),
+            StubFact("lib/Api", "nullableText", "()Ljava/lang/String;", "method", "return", null, "nullable", FactOrigin.ANALYSIS),
+            StubFact("lib/Api", "text", "()Ljava/lang/String;", "method", "return", null, "nonNull", FactOrigin.ANALYSIS),
+        )
+        assertEquals(facts.size, NullabilityOverlayBuilder.buildJar(original, facts, overlay).annotationsWritten)
+        val src = Files.createDirectory(tempDir.resolve("src"))
+        Files.writeString(src.resolve("Use.kt"), "fun use(api: lib.Api) { api.load().size; api.text().length; api.nullableText().length }")
+        val spec = KotlinCompilerSpec(
+            srcPath = src,
+            classpath = listOf(src, overlay, jspecify),
+            jdkHome = Path.of(System.getProperty("java.home")),
+            kotlinStdLibPath = Path.of(CharRange::class.java.protectionDomain.codeSource.location.toURI()),
+            disableCompilerLog = true,
+        )
+        CliCompilerEnvironmentContext(spec).use { env ->
+            analyze(env.module) {
+                val context = XLintContext(useSiteSession)
+                runProcessorOnAllKtFiles(env, context, UncertainNullablePlatformTypeProcessor())
+                val calls = collectIssues<UncertainNullablePlatformCallerIssue>(context)
+                assertEquals(listOf("api.nullableText()"), calls.map { it.caller })
+                assertEquals(1, context.suppressedUnresolvedTypes)
+            }
+        }
     }
 
     private fun packDirectory(classesDir: Path, jarPath: Path) {

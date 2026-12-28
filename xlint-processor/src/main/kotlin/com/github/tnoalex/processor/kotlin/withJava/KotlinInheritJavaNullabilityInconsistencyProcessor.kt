@@ -73,6 +73,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
             for (index in kotlinParameters.indices) {
                 val kotlinType = kotlinParameters[index].returnType
                 val javaType = javaParameters[index].returnType
+                if (context.skipUnresolved(function.valueParameters[index], kotlinType, javaType)) continue
                 if (!kotlinType.isNullable && isInconsistent(
                         javaFunction,
                         Element.Parameter(index),
@@ -93,6 +94,7 @@ class KotlinInheritJavaNullabilityInconsistencyProcessor : IKotlinProcessor {
                     )
                 }
             }
+            if (context.skipUnresolved(function.typeReference ?: function, kotlinSymbol.returnType, javaFunction.returnType)) return
             val returnTypeInconsistent =
                 !kotlinSymbol.returnType.isNullable && isInconsistent(
                     javaFunction,

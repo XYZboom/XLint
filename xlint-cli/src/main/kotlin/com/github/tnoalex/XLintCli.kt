@@ -122,7 +122,9 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
     private val disableCompilerLog by option("-DC", "--disable-compiler-log", help = "Disable compiler log")
         .flag(default = true)
 
-    private val enabledDebug by option("-D", "--debug", help = "Out put exception stack").flag(default = false)
+    private val enabledDebug by option(
+        "-D", "--debug", help = "Show exception stacks and records suppressed due to unresolved types"
+    ).flag(default = false)
 
     private val nonReport by option("-Nr", "--no-report", help = "Disable reporter (debug flag)").flag(default = false)
 
@@ -166,6 +168,7 @@ class XLintCli : CliktCommand(name = "xlint-cli") {
             val compiler = CliCompilerEnvironmentContext(analyzerSpec.kotlinCompilerSpec!!)
             val application = XLintApplication(analyzerSpec, compiler)
             val context = application.run()
+            echo(context.unresolvedSummary, err = true)
             if (analyzerSpec.debugSpec.notAllowedReport()) return
             Reporter(analyzerSpec.formatterSpec, context).report()
             return
